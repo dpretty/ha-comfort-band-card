@@ -210,6 +210,77 @@ describe('comfort-band-modal tab a11y', () => {
     expect(tabs[tabs.length - 1].getAttribute('aria-selected')).toBe('true');
   });
 
+  // #114: in right-to-left the tabs run from the right, so each arrow moves
+  // the way it points. jsdom computes no `direction`, so the tab list's is
+  // stubbed here; real browsers check it's the page's, inherited.
+  describe('in right-to-left', () => {
+    /** Report `direction` as rtl for the elements `rtl` picks, and as
+     *  computed for the rest. */
+    const stubDirection = (rtl: (elt: Element) => boolean) => {
+      const real = globalThis.getComputedStyle.bind(globalThis);
+      vi.spyOn(globalThis, 'getComputedStyle').mockImplementation((elt, pseudo) => {
+        const cs = real(elt, pseudo);
+        if (!rtl(elt)) return cs;
+        return new Proxy(cs, {
+          get: (target, prop) => (prop === 'direction' ? 'rtl' : Reflect.get(target, prop, target)),
+        });
+      });
+    };
+    const isTablist = (elt: Element) => elt.getAttribute('role') === 'tablist';
+    afterEach(() => vi.restoreAllMocks());
+
+    it('ArrowLeft moves to the next tab and focuses it', async () => {
+      const el = await openModal();
+      stubDirection(isTablist);
+      await pressKey(el, 'ArrowLeft');
+      const tabs = getTabs(el);
+      expect(tabs.map((t) => t.getAttribute('aria-selected'))).toEqual(['false', 'true', 'false']);
+      expect(el.shadowRoot!.activeElement).toBe(tabs[1]);
+    });
+
+    it('ArrowRight on the first tab wraps to the last', async () => {
+      const el = await openModal();
+      stubDirection(isTablist);
+      await pressKey(el, 'ArrowRight');
+      const tabs = getTabs(el);
+      expect(tabs[tabs.length - 1].getAttribute('aria-selected')).toBe('true');
+      expect(el.shadowRoot!.activeElement).toBe(tabs[tabs.length - 1]);
+    });
+
+    it('ArrowLeft on the last tab wraps to the first', async () => {
+      const el = await openModal();
+      el.selectTab('advanced');
+      await el.updateComplete;
+      stubDirection(isTablist);
+      await pressKey(el, 'ArrowLeft');
+      expect(getTabs(el)[0].getAttribute('aria-selected')).toBe('true');
+    });
+
+    it('keeps Home on the first tab and End on the last', async () => {
+      const el = await openModal();
+      el.selectTab('schedule');
+      await el.updateComplete;
+      stubDirection(isTablist);
+      await pressKey(el, 'End');
+      expect(getTabs(el).map((t) => t.getAttribute('aria-selected'))).toEqual([
+        'false',
+        'false',
+        'true',
+      ]);
+      await pressKey(el, 'Home');
+      expect(getTabs(el)[0].getAttribute('aria-selected')).toBe('true');
+    });
+
+    // The direction read is the tab list's own: another element's doesn't
+    // turn the arrows round.
+    it("reads the tab list's direction, not another element's", async () => {
+      const el = await openModal();
+      stubDirection((elt) => !isTablist(elt));
+      await pressKey(el, 'ArrowRight');
+      expect(getTabs(el)[1].getAttribute('aria-selected')).toBe('true');
+    });
+  });
+
   it('ignores non-navigation keys (Tab, Enter, Space, letters)', async () => {
     const el = await openModal();
     const before = getTabs(el).find((t) => t.getAttribute('aria-selected') === 'true')!.id;
