@@ -83,14 +83,18 @@ function getPanel(el: ComfortBandModal): HTMLElement {
   return el.shadowRoot!.querySelector<HTMLElement>('[role="tabpanel"]')!;
 }
 
-async function pressKey(el: ComfortBandModal, key: string): Promise<void> {
-  // The keydown handler is on the <nav role="tablist">, so dispatch from
-  // there — matches the real event flow (button focus bubbles to nav).
-  const nav = el.shadowRoot!.querySelector('nav[role="tablist"]')!;
-  nav.dispatchEvent(new KeyboardEvent('keydown', { key, bubbles: true, cancelable: true }));
+async function pressKey(el: ComfortBandModal, key: string): Promise<KeyboardEvent> {
+  // From the selected tab, which has focus in real use, so the keydown
+  // bubbles to the handler on the <nav role="tablist"> as a real press does.
+  const from =
+    el.shadowRoot!.querySelector('[role="tab"][aria-selected="true"]') ??
+    el.shadowRoot!.querySelector('nav[role="tablist"]')!;
+  const event = new KeyboardEvent('keydown', { key, bubbles: true, cancelable: true });
+  from.dispatchEvent(event);
   await el.updateComplete;
   // A second tick for the post-update focus-management promise to settle.
   await el.updateComplete;
+  return event;
 }
 
 describe('comfort-band-modal tab a11y', () => {
@@ -211,8 +215,10 @@ describe('comfort-band-modal tab a11y', () => {
   });
 
   // #114: in right-to-left the tabs run from the right, so each arrow moves
-  // the way it points. jsdom computes no `direction`, so the tab list's is
-  // stubbed here; real browsers check it's the page's, inherited.
+  // the way it points. jsdom doesn't inherit `direction` (nor map `dir` to
+  // it), so the page's direction, which the tab list inherits in a browser,
+  // is stubbed here as the tab list's computed style; real browsers check
+  // the inheritance.
   describe('in right-to-left', () => {
     /** Report `direction` as rtl for the elements `rtl` picks, and as
      *  computed for the rest. */
@@ -229,55 +235,87 @@ describe('comfort-band-modal tab a11y', () => {
     const isTablist = (elt: Element) => elt.getAttribute('role') === 'tablist';
     afterEach(() => vi.restoreAllMocks());
 
-    it('ArrowLeft moves to the next tab and focuses it', async () => {
-      const el = await openModal();
-      stubDirection(isTablist);
-      await pressKey(el, 'ArrowLeft');
+    /** The selected tab, the focused one, the one tab in the tab order, and
+     *  the tab the shown panel names, by id. */
+    const state = (el: ComfortBandModal) => {
       const tabs = getTabs(el);
-      expect(tabs.map((t) => t.getAttribute('aria-selected'))).toEqual(['false', 'true', 'false']);
-      expect(el.shadowRoot!.activeElement).toBe(tabs[1]);
-    });
+      return [
+        tabs.filter((t) => t.getAttribute('aria-selected') === 'true').map((t) => t.id),
+        (el.shadowRoot!.activeElement as HTMLElement | null)?.id ?? null,
+        tabs.filter((t) => t.getAttribute('tabindex') === '0').map((t) => t.id),
+        getPanel(el).getAttribute('aria-labelledby'),
+      ];
+    };
+    const on = (id: string) => [[`cb-tab-${id}`], `cb-tab-${id}`, [`cb-tab-${id}`], `cb-tab-${id}`];
 
-    it('ArrowRight on the first tab wraps to the last', async () => {
-      const el = await openModal();
-      stubDirection(isTablist);
-      await pressKey(el, 'ArrowRight');
-      const tabs = getTabs(el);
-      expect(tabs[tabs.length - 1].getAttribute('aria-selected')).toBe('true');
-      expect(el.shadowRoot!.activeElement).toBe(tabs[tabs.length - 1]);
-    });
-
-    it('ArrowLeft on the last tab wraps to the first', async () => {
-      const el = await openModal();
-      el.selectTab('advanced');
-      await el.updateComplete;
-      stubDirection(isTablist);
-      await pressKey(el, 'ArrowLeft');
-      expect(getTabs(el)[0].getAttribute('aria-selected')).toBe('true');
-    });
+    // From each tab, each arrow: ArrowLeft to the next tab and ArrowRight to
+    // the previous, wrapping, with focus, the tab order and the panel moving
+    // with it, and the key's default (scrolling the tab bar) prevented.
+    for (const [from, key, to] of [
+      ['now', 'ArrowLeft', 'schedule'],
+      ['schedule', 'ArrowLeft', 'advanced'],
+      ['advanced', 'ArrowLeft', 'now'],
+      ['now', 'ArrowRight', 'advanced'],
+      ['schedule', 'ArrowRight', 'now'],
+      ['advanced', 'ArrowRight', 'schedule'],
+    ] as const) {
+      it(`${key} on ${from} goes to ${to}`, async () => {
+        const el = await openModal();
+        el.selectTab(from);
+        await el.updateComplete;
+        stubDirection(isTablist);
+        const event = await pressKey(el, key);
+        expect(state(el)).toEqual(on(to));
+        expect(event.defaultPrevented).toBe(true);
+      });
+    }
 
     it('keeps Home on the first tab and End on the last', async () => {
       const el = await openModal();
       el.selectTab('schedule');
       await el.updateComplete;
       stubDirection(isTablist);
-      await pressKey(el, 'End');
-      expect(getTabs(el).map((t) => t.getAttribute('aria-selected'))).toEqual([
-        'false',
-        'false',
-        'true',
-      ]);
-      await pressKey(el, 'Home');
-      expect(getTabs(el)[0].getAttribute('aria-selected')).toBe('true');
+      expect((await pressKey(el, 'End')).defaultPrevented).toBe(true);
+      expect(state(el)).toEqual(on('advanced'));
+      expect((await pressKey(el, 'Home')).defaultPrevented).toBe(true);
+      expect(state(el)).toEqual(on('now'));
     });
 
-    // The direction read is the tab list's own: another element's doesn't
-    // turn the arrows round.
+    it('ignores other keys, as in left-to-right', async () => {
+      const el = await openModal();
+      el.selectTab('schedule');
+      await el.updateComplete;
+      stubDirection(isTablist);
+      for (const key of ['Tab', 'Enter', ' ', 'a', 'ArrowUp', 'ArrowDown']) {
+        expect((await pressKey(el, key)).defaultPrevented).toBe(false);
+      }
+      expect(getTabs(el).map((t) => t.getAttribute('aria-selected'))).toEqual([
+        'false',
+        'true',
+        'false',
+      ]);
+    });
+
+    // Read at each press: the page's direction can change while the dialog
+    // is open (HA's language switched), and the arrows follow it.
+    it('follows a change of direction while open', async () => {
+      const el = await openModal();
+      el.selectTab('schedule');
+      await el.updateComplete;
+      await pressKey(el, 'ArrowRight');
+      expect(state(el)).toEqual(on('advanced'));
+      stubDirection(isTablist);
+      await pressKey(el, 'ArrowRight');
+      expect(state(el)).toEqual(on('schedule'));
+    });
+
+    // The direction read is the tab list's own: another element's, the
+    // focused tab's included, doesn't turn the arrows round.
     it("reads the tab list's direction, not another element's", async () => {
       const el = await openModal();
       stubDirection((elt) => !isTablist(elt));
       await pressKey(el, 'ArrowRight');
-      expect(getTabs(el)[1].getAttribute('aria-selected')).toBe('true');
+      expect(state(el)).toEqual(on('schedule'));
     });
   });
 
