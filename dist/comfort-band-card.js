@@ -9343,8 +9343,10 @@ let It = class extends Te {
     }, this._onTablistFocusin = (e) => {
       const t = e.target;
       if (!t.matches(":focus-visible")) return;
-      const n = e.currentTarget, i = n.getBoundingClientRect(), o = n.offsetWidth ? i.width / n.offsetWidth : 1, { left: s, right: r } = t.getBoundingClientRect();
-      s < i.left ? n.scrollLeft -= Math.ceil((i.left - s) / o) : r > i.right && (n.scrollLeft += Math.ceil((r - i.right) / o));
+      const n = e.currentTarget, i = n.getBoundingClientRect();
+      if (Math.abs(i.width - parseFloat(getComputedStyle(n).width)) > 0.01) return;
+      const { left: o, right: s } = t.getBoundingClientRect();
+      o < i.left ? n.scrollLeft -= Math.ceil(i.left - o) : s > i.right && (n.scrollLeft += Math.ceil(s - i.right));
     };
   }
   /** Opens on Now, whichever tab it was left on: the family's tap shouldn't

@@ -100,13 +100,14 @@ async function pressKey(el: ComfortBandModal, key: string): Promise<KeyboardEven
 /** A tab bar `width` px wide from `left`, its tabs `widths` px wide from its
  *  start (the right edge in right-to-left), laid out as a browser does once
  *  scrolled: jsdom lays nothing out.
- *  - The scroll offset runs from 0 up, or from 0 down in right-to-left,
- *    stops at the ends, and keeps whole pixels by dropping the part, as
- *    WebKit does.
- *  - Under a CSS `zoom`, the boxes are in the page's pixels and the widths
- *    and scroll offset in the bar's own.
- *  - A tab with focus matches `:focus-visible`, which jsdom never does,
- *    unless a `pointer` gave it focus. */
+ *  - The scroll offset runs from 0 up, or from 0 down in right-to-left, to
+ *    the overflow rounded to a whole pixel, and keeps whole pixels by
+ *    dropping the part, as WebKit does.
+ *  - The bar's computed width is its own, to a thousandth of a pixel as
+ *    Chromium gives it; under a CSS `zoom` its box and its tabs' are in
+ *    the page's pixels.
+ *  - A tab with focus matches `:focus-visible`, unless a `pointer` gave it
+ *    focus. jsdom matches neither that nor `:focus` inside a shadow root. */
 function layOutBar(
   el: ComfortBandModal,
   {
@@ -126,7 +127,7 @@ function layOutBar(
   },
 ): HTMLElement {
   const bar = el.shadowRoot!.querySelector<HTMLElement>('nav[role="tablist"]')!;
-  const max = Math.max(0, widths.reduce((a, b) => a + b, 0) - width);
+  const max = Math.max(0, Math.round(widths.reduce((a, b) => a + b, 0) - width));
   let offset = 0;
   Object.defineProperty(bar, 'scrollLeft', {
     configurable: true,
@@ -135,8 +136,15 @@ function layOutBar(
       offset = Math.trunc(rtl ? Math.min(0, Math.max(-max, v)) : Math.min(max, Math.max(0, v)));
     },
   });
-  Object.defineProperty(bar, 'clientWidth', { configurable: true, get: () => width });
-  Object.defineProperty(bar, 'offsetWidth', { configurable: true, get: () => width });
+  const real = globalThis.getComputedStyle.bind(globalThis);
+  vi.spyOn(globalThis, 'getComputedStyle').mockImplementation((elt, pseudo) => {
+    const cs = real(elt, pseudo);
+    if (elt !== bar) return cs;
+    return new Proxy(cs, {
+      get: (target, prop) =>
+        prop === 'width' ? `${+width.toFixed(3)}px` : Reflect.get(target, prop, target),
+    });
+  });
   const box = (x: number, w: number) =>
     ({ left: x, right: x + w, x, width: w, top: 0, bottom: 44, y: 0, height: 44 }) as DOMRect;
   bar.getBoundingClientRect = () => box(left, width * zoom);
@@ -380,8 +388,9 @@ describe('comfort-band-modal tab a11y', () => {
   // #93: a tab bar narrower than its tabs scrolls, and browsers don't scroll
   // a focused element that's partly in view, so the bar does it.
   describe('in a tab bar narrower than its tabs', () => {
+    afterEach(() => vi.restoreAllMocks());
     /** The part of each tab hidden at the bar's start and end, by id, to
-     *  a thousandth of a pixel (a zoom's sums aren't exact). */
+     *  a thousandth of a pixel (part-pixel sums aren't exact). */
     const hidden = (el: ComfortBandModal, bar: HTMLElement) => {
       const { left: start, right: end } = bar.getBoundingClientRect();
       const px = (n: number) => Math.round(Math.max(0, n) * 1000) / 1000;
@@ -498,23 +507,65 @@ describe('comfort-band-modal tab a11y', () => {
       expect(bar.scrollLeft).toBe(0);
     });
 
-    // A CSS zoom on the card or dashboard: the boxes are in the page's
-    // pixels, the scroll offset in the bar's own.
-    for (const zoom of [2, 0.8]) {
-      it(`scrolls by the bar's own pixels under a zoom of ${zoom}`, async () => {
+    // A CSS zoom on the card or dashboard puts the boxes in the page's
+    // pixels and the scroll offset in the bar's own, and WebKit rounds
+    // between them: the browser's own scrolling is left as it was, however
+    // slight the zoom.
+    for (const zoom of [2, 0.8, 1.001]) {
+      it(`leaves the bar to the browser under a zoom of ${zoom}`, async () => {
         const el = await openModal();
         const bar = layOutBar(el, { width: 120, zoom });
-        for (const [key, tab, offset] of [
-          ['ArrowRight', 'schedule', 20],
-          ['ArrowRight', 'advanced', 102],
-          ['Home', 'now', 0],
-        ] as const) {
-          await pressKey(el, key);
-          expect(bar.scrollLeft).toBe(offset);
-          expect(hidden(el, bar)[tab]).toEqual([0, 0]);
-        }
+        await pressKey(el, 'ArrowRight');
+        await pressKey(el, 'End');
+        expect(bar.scrollLeft).toBe(0);
       });
     }
+
+    // Without a zoom, a bar of a part-pixel width has a box and a computed
+    // width that differ only in Chromium's thousandths.
+    it('scrolls a bar of a part-pixel width', async () => {
+      const el = await openModal();
+      const bar = layOutBar(el, { width: 200.390625 });
+      await pressKey(el, 'End');
+      expect(bar.scrollLeft).toBe(22);
+      expect(hidden(el, bar).advanced).toEqual([0, 0]);
+    });
+
+    // A tab a pixel inside either edge is in view: the bar stays put.
+    for (const [edge, offset] of [
+      ['start', 55],
+      ['end', 21],
+    ] as const) {
+      it(`leaves the bar where it is for a tab a pixel inside its ${edge}`, async () => {
+        const el = await openModal();
+        const bar = layOutBar(el, { width: 120 });
+        bar.scrollLeft = offset;
+        expect(hidden(el, bar).schedule).toEqual([0, 0]);
+        getTabs(el)[1].focus();
+        expect(bar.scrollLeft).toBe(offset);
+      });
+    }
+
+    // Half a pixel hidden is still hidden: at the end, and at the start
+    // with the bar scrolled part way.
+    it('scrolls a tab hidden by half a pixel at the end', async () => {
+      const el = await openModal();
+      const bar = layOutBar(el, { width: 221.5 });
+      expect(hidden(el, bar).advanced).toEqual([0, 0.5]);
+      await pressKey(el, 'End');
+      expect(bar.scrollLeft).toBe(1);
+      expect(hidden(el, bar).advanced).toEqual([0, 0]);
+    });
+
+    it('scrolls a tab hidden by half a pixel at the start', async () => {
+      const el = await openModal();
+      const bar = layOutBar(el, { width: 120, widths: [56.5, 84, 82] });
+      bar.scrollLeft = 57;
+      expect(hidden(el, bar).schedule).toEqual([0.5, 0]);
+      getTabs(el)[1].focus();
+      expect(bar.scrollLeft).toBe(56);
+      expect(hidden(el, bar).schedule).toEqual([0, 0]);
+    });
 
     // In right-to-left the tabs run from the bar's right edge, so the last
     // is cut off on the left and the offset runs negative.

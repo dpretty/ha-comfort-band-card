@@ -412,10 +412,11 @@ export class ComfortBandModal extends LitElement {
   /**
    * A tab that takes keyboard focus comes wholly into view in the tab bar
    * (#93). The bar scrolls when it's narrower than its tabs (a narrow
-   * window, zoom, a wide font). Chromium doesn't scroll a focused element
-   * that's already partly in view, nor WebKit unless little of it shows,
-   * so End, an arrow round the end or Shift+Tab back from the panel left
-   * Advanced partly hidden, its words and focus ring cut off.
+   * window, the browser's zoom, a wide font). Chromium doesn't scroll a
+   * focused element that's already partly in view, nor WebKit unless
+   * little of it shows, so End, an arrow round the end or Shift+Tab back
+   * from the panel left Advanced partly hidden, its words and focus ring
+   * cut off.
    *
    * - Keyboard focus only: a tap or click focuses the tab on the press,
    *   and a bar scrolled then would move the tab from under the pointer,
@@ -423,20 +424,23 @@ export class ComfortBandModal extends LitElement {
    * - Only the bar scrolls, not the dialog or the page.
    * - Its edges are measured as laid out, so this holds in right-to-left
    *   too, where its scroll offsets run negative.
-   * - The boxes are in the page's pixels and the scroll offset in the
-   *   bar's own, which differ under a CSS zoom on the card or dashboard,
-   *   so the overhang is scaled to the bar's.
    * - It's rounded up, since WebKit drops the part of a part pixel.
+   * - Not under a CSS zoom on the card or dashboard: there the boxes are
+   *   in the page's pixels and the scroll offset in the bar's own, and
+   *   WebKit rounds between the two, so the scroll can't be made exact.
+   *   The browser's own scrolling is left as it was. A zoom shows as the
+   *   bar's box differing from its computed width, which is in its own
+   *   pixels; without one they agree to a thousandth of a pixel.
    */
   private _onTablistFocusin = (e: FocusEvent): void => {
     const tab = e.target as Element;
     if (!tab.matches(':focus-visible')) return;
     const bar = e.currentTarget as HTMLElement;
     const box = bar.getBoundingClientRect();
-    const scale = bar.offsetWidth ? box.width / bar.offsetWidth : 1;
+    if (Math.abs(box.width - parseFloat(getComputedStyle(bar).width)) > 0.01) return;
     const { left, right } = tab.getBoundingClientRect();
-    if (left < box.left) bar.scrollLeft -= Math.ceil((box.left - left) / scale);
-    else if (right > box.right) bar.scrollLeft += Math.ceil((right - box.right) / scale);
+    if (left < box.left) bar.scrollLeft -= Math.ceil(box.left - left);
+    else if (right > box.right) bar.scrollLeft += Math.ceil(right - box.right);
   };
 
   protected override render() {
