@@ -99,9 +99,14 @@ async function pressKey(el: ComfortBandModal, key: string): Promise<KeyboardEven
 
 /** A tab bar `width` px wide from `left`, its tabs `widths` px wide from its
  *  start (the right edge in right-to-left), laid out as a browser does once
- *  scrolled: jsdom lays nothing out. The scroll offset runs from 0 up, or
- *  from 0 down in right-to-left, stops at the ends, and keeps whole pixels
- *  by dropping the part, as WebKit does. */
+ *  scrolled: jsdom lays nothing out.
+ *  - The scroll offset runs from 0 up, or from 0 down in right-to-left,
+ *    stops at the ends, and keeps whole pixels by dropping the part, as
+ *    WebKit does.
+ *  - Under a CSS `zoom`, the boxes are in the page's pixels and the widths
+ *    and scroll offset in the bar's own.
+ *  - A tab with focus matches `:focus-visible`, which jsdom never does,
+ *    unless a `pointer` gave it focus. */
 function layOutBar(
   el: ComfortBandModal,
   {
@@ -109,7 +114,16 @@ function layOutBar(
     left = 0,
     widths = [56, 84, 82],
     rtl = false,
-  }: { width: number; left?: number; widths?: number[]; rtl?: boolean },
+    zoom = 1,
+    pointer = false,
+  }: {
+    width: number;
+    left?: number;
+    widths?: number[];
+    rtl?: boolean;
+    zoom?: number;
+    pointer?: boolean;
+  },
 ): HTMLElement {
   const bar = el.shadowRoot!.querySelector<HTMLElement>('nav[role="tablist"]')!;
   const max = Math.max(0, widths.reduce((a, b) => a + b, 0) - width);
@@ -122,15 +136,21 @@ function layOutBar(
     },
   });
   Object.defineProperty(bar, 'clientWidth', { configurable: true, get: () => width });
+  Object.defineProperty(bar, 'offsetWidth', { configurable: true, get: () => width });
   const box = (x: number, w: number) =>
     ({ left: x, right: x + w, x, width: w, top: 0, bottom: 44, y: 0, height: 44 }) as DOMRect;
-  bar.getBoundingClientRect = () => box(left, width);
+  bar.getBoundingClientRect = () => box(left, width * zoom);
   let from = 0;
   getTabs(el).forEach((tab, i) => {
     const at = from;
     from += widths[i];
     tab.getBoundingClientRect = () =>
-      box(rtl ? left + width - at - widths[i] - offset : left + at - offset, widths[i]);
+      box(left + zoom * (rtl ? width - at - widths[i] - offset : at - offset), widths[i] * zoom);
+    const matches = tab.matches.bind(tab);
+    tab.matches = (selector: string) =>
+      selector === ':focus-visible'
+        ? !pointer && el.shadowRoot!.activeElement === tab
+        : matches(selector);
   });
   return bar;
 }
@@ -360,17 +380,15 @@ describe('comfort-band-modal tab a11y', () => {
   // #93: a tab bar narrower than its tabs scrolls, and browsers don't scroll
   // a focused element that's partly in view, so the bar does it.
   describe('in a tab bar narrower than its tabs', () => {
-    /** The part of each tab hidden at the bar's start and end, by id. */
+    /** The part of each tab hidden at the bar's start and end, by id, to
+     *  a thousandth of a pixel (a zoom's sums aren't exact). */
     const hidden = (el: ComfortBandModal, bar: HTMLElement) => {
-      const start = bar.getBoundingClientRect().left;
-      const end = start + bar.clientWidth;
+      const { left: start, right: end } = bar.getBoundingClientRect();
+      const px = (n: number) => Math.round(Math.max(0, n) * 1000) / 1000;
       return Object.fromEntries(
         getTabs(el).map((t) => {
           const r = t.getBoundingClientRect();
-          return [
-            t.id.replace('cb-tab-', ''),
-            [Math.max(0, start - r.left), Math.max(0, r.right - end)],
-          ];
+          return [t.id.replace('cb-tab-', ''), [px(start - r.left), px(r.right - end)]];
         }),
       );
     };
@@ -440,9 +458,9 @@ describe('comfort-band-modal tab a11y', () => {
       expect(bar.scrollLeft).toBe(0);
     });
 
-    // A browser that keeps whole pixels drops the part of a part-pixel
-    // scroll, which would leave that much of the tab hidden: at the bar's
-    // end in left-to-right, at its start in right-to-left.
+    // WebKit keeps whole pixels and drops the part of a part-pixel scroll,
+    // which would leave that much of the tab hidden: at the bar's end in
+    // left-to-right, at its start in right-to-left.
     for (const [rtl, offset] of [
       [false, 21],
       [true, -21],
@@ -454,6 +472,47 @@ describe('comfort-band-modal tab a11y', () => {
         getTabs(el)[1].focus();
         expect(bar.scrollLeft).toBe(offset);
         expect(hidden(el, bar).schedule).toEqual([0, 0]);
+      });
+    }
+
+    it('scrolls a tab hidden by a single pixel, at either end', async () => {
+      const el = await openModal();
+      const bar = layOutBar(el, { width: 221 });
+      expect(hidden(el, bar).advanced).toEqual([0, 1]);
+      await pressKey(el, 'End');
+      expect(bar.scrollLeft).toBe(1);
+      expect(hidden(el, bar).now).toEqual([1, 0]);
+      await pressKey(el, 'Home');
+      expect(bar.scrollLeft).toBe(0);
+    });
+
+    // A tap or click focuses the tab on the press: the bar scrolled then
+    // would move the tab from under the pointer, and the release could land
+    // on the next tab.
+    it('leaves the bar where it is when a pointer gives a tab focus', async () => {
+      const el = await openModal();
+      const bar = layOutBar(el, { width: 120, pointer: true });
+      getTabs(el)[1].focus();
+      expect(bar.scrollLeft).toBe(0);
+      getTabs(el)[2].focus();
+      expect(bar.scrollLeft).toBe(0);
+    });
+
+    // A CSS zoom on the card or dashboard: the boxes are in the page's
+    // pixels, the scroll offset in the bar's own.
+    for (const zoom of [2, 0.8]) {
+      it(`scrolls by the bar's own pixels under a zoom of ${zoom}`, async () => {
+        const el = await openModal();
+        const bar = layOutBar(el, { width: 120, zoom });
+        for (const [key, tab, offset] of [
+          ['ArrowRight', 'schedule', 20],
+          ['ArrowRight', 'advanced', 102],
+          ['Home', 'now', 0],
+        ] as const) {
+          await pressKey(el, key);
+          expect(bar.scrollLeft).toBe(offset);
+          expect(hidden(el, bar)[tab]).toEqual([0, 0]);
+        }
       });
     }
 

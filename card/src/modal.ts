@@ -410,22 +410,33 @@ export class ComfortBandModal extends LitElement {
   };
 
   /**
-   * A tab that takes focus comes wholly into view in the tab bar (#93).
-   * The bar scrolls when it's narrower than its tabs (a narrow window,
-   * zoom, a wide font), and browsers don't scroll a focused element
-   * that's already partly in view, so End, an arrow round the end or
-   * Shift+Tab back from the panel left Advanced half hidden, its words
-   * and focus ring cut off. Only the bar scrolls, not the dialog or the
-   * page. The bar's edges are measured as laid out, so this holds in
-   * right-to-left too, where its scroll offsets run negative.
+   * A tab that takes keyboard focus comes wholly into view in the tab bar
+   * (#93). The bar scrolls when it's narrower than its tabs (a narrow
+   * window, zoom, a wide font). Chromium doesn't scroll a focused element
+   * that's already partly in view, nor WebKit unless little of it shows,
+   * so End, an arrow round the end or Shift+Tab back from the panel left
+   * Advanced partly hidden, its words and focus ring cut off.
+   *
+   * - Keyboard focus only: a tap or click focuses the tab on the press,
+   *   and a bar scrolled then would move the tab from under the pointer,
+   *   so the release could land on the next tab and the tap be lost.
+   * - Only the bar scrolls, not the dialog or the page.
+   * - Its edges are measured as laid out, so this holds in right-to-left
+   *   too, where its scroll offsets run negative.
+   * - The boxes are in the page's pixels and the scroll offset in the
+   *   bar's own, which differ under a CSS zoom on the card or dashboard,
+   *   so the overhang is scaled to the bar's.
+   * - It's rounded up, since WebKit drops the part of a part pixel.
    */
   private _onTablistFocusin = (e: FocusEvent): void => {
+    const tab = e.target as Element;
+    if (!tab.matches(':focus-visible')) return;
     const bar = e.currentTarget as HTMLElement;
-    const tab = (e.target as Element).getBoundingClientRect();
-    const start = bar.getBoundingClientRect().left;
-    const end = start + bar.clientWidth;
-    if (tab.left < start) bar.scrollLeft -= Math.ceil(start - tab.left);
-    else if (tab.right > end) bar.scrollLeft += Math.ceil(tab.right - end);
+    const box = bar.getBoundingClientRect();
+    const scale = bar.offsetWidth ? box.width / bar.offsetWidth : 1;
+    const { left, right } = tab.getBoundingClientRect();
+    if (left < box.left) bar.scrollLeft -= Math.ceil((box.left - left) / scale);
+    else if (right > box.right) bar.scrollLeft += Math.ceil((right - box.right) / scale);
   };
 
   protected override render() {
