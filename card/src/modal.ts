@@ -363,7 +363,9 @@ export class ComfortBandModal extends LitElement {
   /**
    * WAI-ARIA tab pattern keyboard handling (APG §3.26).
    *
-   * - ArrowLeft / ArrowRight cycle through tabs with wrap.
+   * - ArrowLeft / ArrowRight cycle through tabs with wrap, each the way
+   *   it points: in right-to-left the tabs run from the right, so
+   *   ArrowLeft goes to the next tab and ArrowRight to the previous (#114).
    * - Home / End jump to first / last.
    * - Selection and focus move together (the "automatic activation"
    *   variant), which is the right call for this modal: panels are cheap
@@ -373,12 +375,15 @@ export class ComfortBandModal extends LitElement {
   private _onTablistKeydown = (e: KeyboardEvent): void => {
     const idx = TABS.findIndex((t) => t.id === this._activeTab);
     if (idx < 0) return;
+    // The tab list's own direction, as laid out: the computed style, not
+    // :dir(), which the oldest browsers the card runs in lack (#113).
+    const rtl = getComputedStyle(e.currentTarget as Element).direction === 'rtl';
     let nextIdx: number;
     switch (e.key) {
-      case 'ArrowLeft':
+      case rtl ? 'ArrowRight' : 'ArrowLeft':
         nextIdx = (idx - 1 + TABS.length) % TABS.length;
         break;
-      case 'ArrowRight':
+      case rtl ? 'ArrowLeft' : 'ArrowRight':
         nextIdx = (idx + 1) % TABS.length;
         break;
       case 'Home':

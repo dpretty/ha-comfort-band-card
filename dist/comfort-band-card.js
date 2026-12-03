@@ -9314,30 +9314,31 @@ let It = class extends Te {
     }, this._onSelectTab = (e) => {
       this._activeTab = e;
     }, this._onTablistKeydown = (e) => {
-      const t = In.findIndex((o) => o.id === this._activeTab);
+      const t = In.findIndex((s) => s.id === this._activeTab);
       if (t < 0) return;
-      let n;
+      const n = getComputedStyle(e.currentTarget).direction === "rtl";
+      let i;
       switch (e.key) {
-        case "ArrowLeft":
-          n = (t - 1 + In.length) % In.length;
+        case (n ? "ArrowRight" : "ArrowLeft"):
+          i = (t - 1 + In.length) % In.length;
           break;
-        case "ArrowRight":
-          n = (t + 1) % In.length;
+        case (n ? "ArrowLeft" : "ArrowRight"):
+          i = (t + 1) % In.length;
           break;
         case "Home":
-          n = 0;
+          i = 0;
           break;
         case "End":
-          n = In.length - 1;
+          i = In.length - 1;
           break;
         default:
           return;
       }
       e.preventDefault();
-      const i = In[n].id;
-      this._activeTab = i, this.updateComplete.then(() => {
-        const o = this.renderRoot.querySelector(`#cb-tab-${i}`);
-        o == null || o.focus();
+      const o = In[i].id;
+      this._activeTab = o, this.updateComplete.then(() => {
+        const s = this.renderRoot.querySelector(`#cb-tab-${o}`);
+        s == null || s.focus();
       });
     };
   }
@@ -9982,7 +9983,7 @@ Ni = hs([
   preview: !1
 });
 console.info(
-  "%c COMFORT-BAND-CARD %c v0.22.17 ",
+  "%c COMFORT-BAND-CARD %c v0.22.18 ",
   "color:white;background:#2196F3;padding:2px 4px;border-radius:3px",
   "color:#000;background:#fff;padding:2px 4px;border-radius:3px"
 );
