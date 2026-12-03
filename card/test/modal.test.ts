@@ -97,6 +97,44 @@ async function pressKey(el: ComfortBandModal, key: string): Promise<KeyboardEven
   return event;
 }
 
+/** A tab bar `width` px wide from `left`, its tabs `widths` px wide from its
+ *  start (the right edge in right-to-left), laid out as a browser does once
+ *  scrolled: jsdom lays nothing out. The scroll offset runs from 0 up, or
+ *  from 0 down in right-to-left, stops at the ends, and keeps whole pixels
+ *  by dropping the part, as WebKit does. */
+function layOutBar(
+  el: ComfortBandModal,
+  {
+    width,
+    left = 0,
+    widths = [56, 84, 82],
+    rtl = false,
+  }: { width: number; left?: number; widths?: number[]; rtl?: boolean },
+): HTMLElement {
+  const bar = el.shadowRoot!.querySelector<HTMLElement>('nav[role="tablist"]')!;
+  const max = Math.max(0, widths.reduce((a, b) => a + b, 0) - width);
+  let offset = 0;
+  Object.defineProperty(bar, 'scrollLeft', {
+    configurable: true,
+    get: () => offset,
+    set: (v: number) => {
+      offset = Math.trunc(rtl ? Math.min(0, Math.max(-max, v)) : Math.min(max, Math.max(0, v)));
+    },
+  });
+  Object.defineProperty(bar, 'clientWidth', { configurable: true, get: () => width });
+  const box = (x: number, w: number) =>
+    ({ left: x, right: x + w, x, width: w, top: 0, bottom: 44, y: 0, height: 44 }) as DOMRect;
+  bar.getBoundingClientRect = () => box(left, width);
+  let from = 0;
+  getTabs(el).forEach((tab, i) => {
+    const at = from;
+    from += widths[i];
+    tab.getBoundingClientRect = () =>
+      box(rtl ? left + width - at - widths[i] - offset : left + at - offset, widths[i]);
+  });
+  return bar;
+}
+
 describe('comfort-band-modal tab a11y', () => {
   it('wires every tab button with id, role, aria-controls, and a roving tabindex', async () => {
     const el = await openModal();
@@ -316,6 +354,121 @@ describe('comfort-band-modal tab a11y', () => {
       stubDirection((elt) => !isTablist(elt));
       await pressKey(el, 'ArrowRight');
       expect(state(el)).toEqual(on('schedule'));
+    });
+  });
+
+  // #93: a tab bar narrower than its tabs scrolls, and browsers don't scroll
+  // a focused element that's partly in view, so the bar does it.
+  describe('in a tab bar narrower than its tabs', () => {
+    /** The part of each tab hidden at the bar's start and end, by id. */
+    const hidden = (el: ComfortBandModal, bar: HTMLElement) => {
+      const start = bar.getBoundingClientRect().left;
+      const end = start + bar.clientWidth;
+      return Object.fromEntries(
+        getTabs(el).map((t) => {
+          const r = t.getBoundingClientRect();
+          return [
+            t.id.replace('cb-tab-', ''),
+            [Math.max(0, start - r.left), Math.max(0, r.right - end)],
+          ];
+        }),
+      );
+    };
+
+    it('End scrolls the last tab wholly in, and Home the first back', async () => {
+      const el = await openModal();
+      const bar = layOutBar(el, { width: 200 });
+      expect(hidden(el, bar).advanced).toEqual([0, 22]);
+      await pressKey(el, 'End');
+      expect(bar.scrollLeft).toBe(22);
+      expect(hidden(el, bar).advanced).toEqual([0, 0]);
+      await pressKey(el, 'Home');
+      expect(bar.scrollLeft).toBe(0);
+      expect(hidden(el, bar).now).toEqual([0, 0]);
+    });
+
+    it('an arrow round the end scrolls the tab it lands on in', async () => {
+      const el = await openModal();
+      const bar = layOutBar(el, { width: 200 });
+      await pressKey(el, 'ArrowLeft');
+      expect(el.shadowRoot!.activeElement?.id).toBe('cb-tab-advanced');
+      expect(bar.scrollLeft).toBe(22);
+      await pressKey(el, 'ArrowRight');
+      expect(el.shadowRoot!.activeElement?.id).toBe('cb-tab-now');
+      expect(bar.scrollLeft).toBe(0);
+    });
+
+    // Shift+Tab back from the panel focuses the tab on show; no key in the
+    // bar is pressed.
+    it('scrolls a tab in that takes focus from outside the bar', async () => {
+      const el = await openModal();
+      el.selectTab('advanced');
+      await el.updateComplete;
+      const bar = layOutBar(el, { width: 200 });
+      getTabs(el)[2].focus();
+      expect(bar.scrollLeft).toBe(22);
+    });
+
+    it('scrolls no further than it needs, from where the bar lies', async () => {
+      const el = await openModal();
+      const bar = layOutBar(el, { width: 120, left: 30 });
+      // Each step from where the last one left the bar.
+      for (const [key, tab, offset] of [
+        ['ArrowRight', 'schedule', 20],
+        ['ArrowRight', 'advanced', 102],
+        ['ArrowLeft', 'schedule', 56],
+        ['ArrowLeft', 'now', 0],
+      ] as const) {
+        await pressKey(el, key);
+        expect(bar.scrollLeft).toBe(offset);
+        expect(hidden(el, bar)[tab]).toEqual([0, 0]);
+      }
+    });
+
+    it('leaves the bar where it is when the tab is already in view', async () => {
+      const el = await openModal();
+      const bar = layOutBar(el, { width: 200 });
+      bar.scrollLeft = 10;
+      getTabs(el)[1].focus();
+      expect(bar.scrollLeft).toBe(10);
+    });
+
+    it("doesn't scroll a bar that's wide enough", async () => {
+      const el = await openModal();
+      const bar = layOutBar(el, { width: 222 });
+      await pressKey(el, 'End');
+      expect(bar.scrollLeft).toBe(0);
+    });
+
+    // A browser that keeps whole pixels drops the part of a part-pixel
+    // scroll, which would leave that much of the tab hidden: at the bar's
+    // end in left-to-right, at its start in right-to-left.
+    for (const [rtl, offset] of [
+      [false, 21],
+      [true, -21],
+    ] as const) {
+      it(`scrolls a part pixel hidden as a whole one${rtl ? ', in right-to-left' : ''}`, async () => {
+        const el = await openModal();
+        const bar = layOutBar(el, { width: 120, widths: [56, 84.4, 82], rtl });
+        expect(Math.max(...hidden(el, bar).schedule)).toBeCloseTo(20.4);
+        getTabs(el)[1].focus();
+        expect(bar.scrollLeft).toBe(offset);
+        expect(hidden(el, bar).schedule).toEqual([0, 0]);
+      });
+    }
+
+    // In right-to-left the tabs run from the bar's right edge, so the last
+    // is cut off on the left and the offset runs negative.
+    it('scrolls the other way in right-to-left', async () => {
+      const el = await openModal();
+      const bar = layOutBar(el, { width: 200, rtl: true });
+      expect(hidden(el, bar).advanced).toEqual([22, 0]);
+      await pressKey(el, 'End');
+      expect(bar.scrollLeft).toBe(-22);
+      expect(hidden(el, bar).advanced).toEqual([0, 0]);
+      await pressKey(el, 'Home');
+      expect(bar.scrollLeft).toBe(0);
+      expect(hidden(el, bar).now).toEqual([0, 0]);
     });
   });
 

@@ -409,6 +409,25 @@ export class ComfortBandModal extends LitElement {
     });
   };
 
+  /**
+   * A tab that takes focus comes wholly into view in the tab bar (#93).
+   * The bar scrolls when it's narrower than its tabs (a narrow window,
+   * zoom, a wide font), and browsers don't scroll a focused element
+   * that's already partly in view, so End, an arrow round the end or
+   * Shift+Tab back from the panel left Advanced half hidden, its words
+   * and focus ring cut off. Only the bar scrolls, not the dialog or the
+   * page. The bar's edges are measured as laid out, so this holds in
+   * right-to-left too, where its scroll offsets run negative.
+   */
+  private _onTablistFocusin = (e: FocusEvent): void => {
+    const bar = e.currentTarget as HTMLElement;
+    const tab = (e.target as Element).getBoundingClientRect();
+    const start = bar.getBoundingClientRect().left;
+    const end = start + bar.clientWidth;
+    if (tab.left < start) bar.scrollLeft -= Math.ceil(start - tab.left);
+    else if (tab.right > end) bar.scrollLeft += Math.ceil(tab.right - end);
+  };
+
   protected override render() {
     if (!this._isOpen) return nothing;
     const title = this.zoneName || this.zone || 'Comfort Band';
@@ -424,7 +443,7 @@ export class ComfortBandModal extends LitElement {
             <h2>${title}</h2>
             <button class="close" @click=${this.close} aria-label="Close">×</button>
           </header>
-          <nav role="tablist" @keydown=${this._onTablistKeydown}>
+          <nav role="tablist" @keydown=${this._onTablistKeydown} @focusin=${this._onTablistFocusin}>
             ${TABS.map(
               (t) => html`
                 <button
