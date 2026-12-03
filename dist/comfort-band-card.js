@@ -9340,6 +9340,13 @@ let It = class extends Te {
         const s = this.renderRoot.querySelector(`#cb-tab-${o}`);
         s == null || s.focus();
       });
+    }, this._onTablistFocusin = (e) => {
+      const t = e.target;
+      if (!e.relatedTarget || !t.matches(":focus-visible")) return;
+      const n = e.currentTarget, i = n.getBoundingClientRect();
+      if (Math.abs(i.width - parseFloat(getComputedStyle(n).width)) > 0.01) return;
+      const { left: o, right: s } = t.getBoundingClientRect();
+      o < i.left ? n.scrollLeft -= Math.ceil(i.left - o) : s > i.right && (n.scrollLeft += Math.ceil(s - i.right));
     };
   }
   /** Opens on Now, whichever tab it was left on: the family's tap shouldn't
@@ -9385,7 +9392,7 @@ let It = class extends Te {
             <h2>${e}</h2>
             <button class="close" @click=${this.close} aria-label="Close">×</button>
           </header>
-          <nav role="tablist" @keydown=${this._onTablistKeydown}>
+          <nav role="tablist" @keydown=${this._onTablistKeydown} @focusin=${this._onTablistFocusin}>
             ${In.map(
       (t) => v`
                 <button
@@ -9983,7 +9990,7 @@ Ni = hs([
   preview: !1
 });
 console.info(
-  "%c COMFORT-BAND-CARD %c v0.22.18 ",
+  "%c COMFORT-BAND-CARD %c v0.22.19 ",
   "color:white;background:#2196F3;padding:2px 4px;border-radius:3px",
   "color:#000;background:#fff;padding:2px 4px;border-radius:3px"
 );
