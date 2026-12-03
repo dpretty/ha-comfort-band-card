@@ -421,9 +421,13 @@ export class ComfortBandModal extends LitElement {
    * - Keyboard focus only: a tap or click focuses the tab on the press,
    *   and a bar scrolled then would move the tab from under the pointer,
    *   so the release could land on the next tab and the tap be lost.
+   * - Focus moving to the tab only: when the page gets focus back from
+   *   another window, Chromium gives the tab that kept it a focusin with
+   *   nothing it came from. The bar stays where it was left, as a click
+   *   bringing the page back may land on it.
    * - Only the bar scrolls, not the dialog or the page.
    * - Its edges are measured as laid out, so this holds in right-to-left
-   *   too, where its scroll offsets run negative.
+   *   too, where its scroll offsets run the other way.
    * - It's rounded up, since WebKit drops the part of a part pixel.
    * - Not under a CSS zoom on the card or dashboard: there the boxes are
    *   in the page's pixels and the scroll offset in the bar's own, and
@@ -434,7 +438,7 @@ export class ComfortBandModal extends LitElement {
    */
   private _onTablistFocusin = (e: FocusEvent): void => {
     const tab = e.target as Element;
-    if (!tab.matches(':focus-visible')) return;
+    if (!e.relatedTarget || !tab.matches(':focus-visible')) return;
     const bar = e.currentTarget as HTMLElement;
     const box = bar.getBoundingClientRect();
     if (Math.abs(box.width - parseFloat(getComputedStyle(bar).width)) > 0.01) return;

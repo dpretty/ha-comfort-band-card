@@ -9342,7 +9342,7 @@ let It = class extends Te {
       });
     }, this._onTablistFocusin = (e) => {
       const t = e.target;
-      if (!t.matches(":focus-visible")) return;
+      if (!e.relatedTarget || !t.matches(":focus-visible")) return;
       const n = e.currentTarget, i = n.getBoundingClientRect();
       if (Math.abs(i.width - parseFloat(getComputedStyle(n).width)) > 0.01) return;
       const { left: o, right: s } = t.getBoundingClientRect();

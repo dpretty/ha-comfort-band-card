@@ -85,10 +85,12 @@ function getPanel(el: ComfortBandModal): HTMLElement {
 
 async function pressKey(el: ComfortBandModal, key: string): Promise<KeyboardEvent> {
   // From the selected tab, which has focus in real use, so the keydown
-  // bubbles to the handler on the <nav role="tablist"> as a real press does.
+  // bubbles to the handler on the <nav role="tablist"> as a real press does,
+  // and focus moves from it.
   const from =
     el.shadowRoot!.querySelector('[role="tab"][aria-selected="true"]') ??
     el.shadowRoot!.querySelector('nav[role="tablist"]')!;
+  if (from !== el.shadowRoot!.activeElement) (from as HTMLElement).focus();
   const event = new KeyboardEvent('keydown', { key, bubbles: true, cancelable: true });
   from.dispatchEvent(event);
   await el.updateComplete;
@@ -102,8 +104,9 @@ async function pressKey(el: ComfortBandModal, key: string): Promise<KeyboardEven
  *  scrolled: jsdom lays nothing out.
  *  - The scroll offset runs from 0 up, or from 0 down in right-to-left, to
  *    the overflow rounded to a whole pixel, and keeps whole pixels by
- *    dropping the part, as WebKit does.
- *  - The bar's computed width is its own, to a thousandth of a pixel as
+ *    dropping the part, as WebKit does. (Chromium's right-to-left range at
+ *    a part-pixel width runs from +1 instead; that isn't modelled.)
+ *  - The bar's computed width is its own, to six significant digits as
  *    Chromium gives it; under a CSS `zoom` its box and its tabs' are in
  *    the page's pixels.
  *  - A tab with focus matches `:focus-visible`, unless a `pointer` gave it
@@ -142,7 +145,7 @@ function layOutBar(
     if (elt !== bar) return cs;
     return new Proxy(cs, {
       get: (target, prop) =>
-        prop === 'width' ? `${+width.toFixed(3)}px` : Reflect.get(target, prop, target),
+        prop === 'width' ? `${+width.toPrecision(6)}px` : Reflect.get(target, prop, target),
     });
   });
   const box = (x: number, w: number) =>
@@ -389,6 +392,11 @@ describe('comfort-band-modal tab a11y', () => {
   // a focused element that's partly in view, so the bar does it.
   describe('in a tab bar narrower than its tabs', () => {
     afterEach(() => vi.restoreAllMocks());
+    /** Focus tab `i` from the close button, as Tab and Shift+Tab move it. */
+    const focusTab = (el: ComfortBandModal, i: number) => {
+      el.shadowRoot!.querySelector<HTMLElement>('.close')!.focus();
+      getTabs(el)[i].focus();
+    };
     /** The part of each tab hidden at the bar's start and end, by id, to
      *  a thousandth of a pixel (part-pixel sums aren't exact). */
     const hidden = (el: ComfortBandModal, bar: HTMLElement) => {
@@ -432,7 +440,7 @@ describe('comfort-band-modal tab a11y', () => {
       el.selectTab('advanced');
       await el.updateComplete;
       const bar = layOutBar(el, { width: 200 });
-      getTabs(el)[2].focus();
+      focusTab(el, 2);
       expect(bar.scrollLeft).toBe(22);
     });
 
@@ -456,7 +464,7 @@ describe('comfort-band-modal tab a11y', () => {
       const el = await openModal();
       const bar = layOutBar(el, { width: 200 });
       bar.scrollLeft = 10;
-      getTabs(el)[1].focus();
+      focusTab(el, 1);
       expect(bar.scrollLeft).toBe(10);
     });
 
@@ -478,7 +486,7 @@ describe('comfort-band-modal tab a11y', () => {
         const el = await openModal();
         const bar = layOutBar(el, { width: 120, widths: [56, 84.4, 82], rtl });
         expect(Math.max(...hidden(el, bar).schedule)).toBeCloseTo(20.4);
-        getTabs(el)[1].focus();
+        focusTab(el, 1);
         expect(bar.scrollLeft).toBe(offset);
         expect(hidden(el, bar).schedule).toEqual([0, 0]);
       });
@@ -501,9 +509,9 @@ describe('comfort-band-modal tab a11y', () => {
     it('leaves the bar where it is when a pointer gives a tab focus', async () => {
       const el = await openModal();
       const bar = layOutBar(el, { width: 120, pointer: true });
-      getTabs(el)[1].focus();
+      focusTab(el, 1);
       expect(bar.scrollLeft).toBe(0);
-      getTabs(el)[2].focus();
+      focusTab(el, 2);
       expect(bar.scrollLeft).toBe(0);
     });
 
@@ -511,7 +519,7 @@ describe('comfort-band-modal tab a11y', () => {
     // pixels and the scroll offset in the bar's own, and WebKit rounds
     // between them: the browser's own scrolling is left as it was, however
     // slight the zoom.
-    for (const zoom of [2, 0.8, 1.001]) {
+    for (const zoom of [2, 0.8, 1.0005]) {
       it(`leaves the bar to the browser under a zoom of ${zoom}`, async () => {
         const el = await openModal();
         const bar = layOutBar(el, { width: 120, zoom });
@@ -522,14 +530,17 @@ describe('comfort-band-modal tab a11y', () => {
     }
 
     // Without a zoom, a bar of a part-pixel width has a box and a computed
-    // width that differ only in Chromium's thousandths.
-    it('scrolls a bar of a part-pixel width', async () => {
-      const el = await openModal();
-      const bar = layOutBar(el, { width: 200.390625 });
-      await pressKey(el, 'End');
-      expect(bar.scrollLeft).toBe(22);
-      expect(hidden(el, bar).advanced).toEqual([0, 0]);
-    });
+    // width that differ only in Chromium's sixth significant digit: by
+    // 0.0004 at 200.390625 px, and 0.0005 at 200.0625.
+    for (const width of [200.390625, 200.0625]) {
+      it(`scrolls a bar ${width} px wide`, async () => {
+        const el = await openModal();
+        const bar = layOutBar(el, { width });
+        await pressKey(el, 'End');
+        expect(bar.scrollLeft).toBe(22);
+        expect(hidden(el, bar).advanced).toEqual([0, 0]);
+      });
+    }
 
     // A tab a pixel inside either edge is in view: the bar stays put.
     for (const [edge, offset] of [
@@ -541,7 +552,7 @@ describe('comfort-band-modal tab a11y', () => {
         const bar = layOutBar(el, { width: 120 });
         bar.scrollLeft = offset;
         expect(hidden(el, bar).schedule).toEqual([0, 0]);
-        getTabs(el)[1].focus();
+        focusTab(el, 1);
         expect(bar.scrollLeft).toBe(offset);
       });
     }
@@ -562,9 +573,27 @@ describe('comfort-band-modal tab a11y', () => {
       const bar = layOutBar(el, { width: 120, widths: [56.5, 84, 82] });
       bar.scrollLeft = 57;
       expect(hidden(el, bar).schedule).toEqual([0.5, 0]);
-      getTabs(el)[1].focus();
+      focusTab(el, 1);
       expect(bar.scrollLeft).toBe(56);
       expect(hidden(el, bar).schedule).toEqual([0, 0]);
+    });
+
+    // When the page gets focus back from another window, Chromium gives the
+    // tab that kept it a focusin from nothing. A click bringing the page
+    // back may land on the bar, so it stays where it was left.
+    it('leaves the bar where it is when the page gets focus back', async () => {
+      const el = await openModal();
+      el.selectTab('advanced');
+      await el.updateComplete;
+      const bar = layOutBar(el, { width: 200 });
+      const advanced = getTabs(el)[2];
+      focusTab(el, 2);
+      expect(bar.scrollLeft).toBe(22);
+      bar.scrollLeft = 0;
+      advanced.dispatchEvent(
+        new FocusEvent('focusin', { bubbles: true, composed: true, relatedTarget: null }),
+      );
+      expect(bar.scrollLeft).toBe(0);
     });
 
     // In right-to-left the tabs run from the bar's right edge, so the last
