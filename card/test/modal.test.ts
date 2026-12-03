@@ -108,7 +108,8 @@ async function pressKey(el: ComfortBandModal, key: string): Promise<KeyboardEven
  *    a part-pixel width runs from +1 instead; that isn't modelled.)
  *  - The bar's computed width is its own, to six significant digits as
  *    Chromium gives it; under a CSS `zoom` its box and its tabs' are in
- *    the page's pixels.
+ *    the page's pixels. Its computed direction is `rtl` in right-to-left,
+ *    as a browser inherits it, so the arrows swap there (#114).
  *  - A tab with focus matches `:focus-visible`, unless a `pointer` gave it
  *    focus. jsdom matches neither that nor `:focus` inside a shadow root. */
 function layOutBar(
@@ -143,9 +144,12 @@ function layOutBar(
   vi.spyOn(globalThis, 'getComputedStyle').mockImplementation((elt, pseudo) => {
     const cs = real(elt, pseudo);
     if (elt !== bar) return cs;
+    const own: Record<string | symbol, string> = {
+      width: `${+width.toPrecision(6)}px`,
+      direction: rtl ? 'rtl' : 'ltr',
+    };
     return new Proxy(cs, {
-      get: (target, prop) =>
-        prop === 'width' ? `${+width.toPrecision(6)}px` : Reflect.get(target, prop, target),
+      get: (target, prop) => (prop in own ? own[prop] : Reflect.get(target, prop, target)),
     });
   });
   const box = (x: number, w: number) =>
@@ -433,9 +437,9 @@ describe('comfort-band-modal tab a11y', () => {
       expect(bar.scrollLeft).toBe(0);
     });
 
-    // Shift+Tab back from the panel focuses the tab on show; no key in the
-    // bar is pressed.
-    it('scrolls a tab in that takes focus from outside the bar', async () => {
+    // Tab from the close button focuses the selected tab; no key in the bar
+    // is pressed.
+    it('scrolls a tab in that takes focus from the close button', async () => {
       const el = await openModal();
       el.selectTab('advanced');
       await el.updateComplete;
@@ -444,21 +448,58 @@ describe('comfort-band-modal tab a11y', () => {
       expect(bar.scrollLeft).toBe(22);
     });
 
-    it('scrolls no further than it needs, from where the bar lies', async () => {
+    // Shift+Tab back from the panel focuses the selected tab from a control
+    // inside the panel's own shadow root, here with the bar scrolled by
+    // hand so that the tab is cut off.
+    it('scrolls a tab in that takes focus back from the panel', async () => {
       const el = await openModal();
-      const bar = layOutBar(el, { width: 120, left: 30 });
-      // Each step from where the last one left the bar.
-      for (const [key, tab, offset] of [
-        ['ArrowRight', 'schedule', 20],
-        ['ArrowRight', 'advanced', 102],
-        ['ArrowLeft', 'schedule', 56],
-        ['ArrowLeft', 'now', 0],
-      ] as const) {
-        await pressKey(el, key);
-        expect(bar.scrollLeft).toBe(offset);
-        expect(hidden(el, bar)[tab]).toEqual([0, 0]);
-      }
+      const bar = layOutBar(el, { width: 200 });
+      const panel = el.shadowRoot!.querySelector<
+        HTMLElement & { updateComplete: Promise<unknown> }
+      >('comfort-band-now-tab')!;
+      await panel.updateComplete;
+      panel.shadowRoot!.querySelector<HTMLElement>('button')!.focus();
+      expect(el.shadowRoot!.activeElement).toBe(panel);
+      bar.scrollLeft = 22;
+      expect(hidden(el, bar).now).toEqual([22, 0]);
+      getTabs(el)[0].focus();
+      expect(bar.scrollLeft).toBe(0);
+      expect(hidden(el, bar).now).toEqual([0, 0]);
     });
+
+    // Each step from where the last one left the bar. In right-to-left the
+    // offsets run negative and the arrows swap (#114).
+    for (const [rtl, steps] of [
+      [
+        false,
+        [
+          ['ArrowRight', 'schedule', 20],
+          ['ArrowRight', 'advanced', 102],
+          ['ArrowLeft', 'schedule', 56],
+          ['ArrowLeft', 'now', 0],
+        ],
+      ],
+      [
+        true,
+        [
+          ['ArrowLeft', 'schedule', -20],
+          ['ArrowLeft', 'advanced', -102],
+          ['ArrowRight', 'schedule', -56],
+          ['ArrowRight', 'now', 0],
+        ],
+      ],
+    ] as const) {
+      it(`scrolls no further than it needs, from where the bar lies${rtl ? ', in right-to-left' : ''}`, async () => {
+        const el = await openModal();
+        const bar = layOutBar(el, { width: 120, left: 30, rtl });
+        for (const [key, tab, offset] of steps) {
+          await pressKey(el, key);
+          expect(el.shadowRoot!.activeElement?.id).toBe(`cb-tab-${tab}`);
+          expect(bar.scrollLeft).toBe(offset);
+          expect(hidden(el, bar)[tab]).toEqual([0, 0]);
+        }
+      });
+    }
 
     it('leaves the bar where it is when the tab is already in view', async () => {
       const el = await openModal();
@@ -517,8 +558,9 @@ describe('comfort-band-modal tab a11y', () => {
 
     // A CSS zoom on the card or dashboard puts the boxes in the page's
     // pixels and the scroll offset in the bar's own, and WebKit rounds
-    // between them: the browser's own scrolling is left as it was, however
-    // slight the zoom.
+    // between them: the browser's own scrolling is left as it was under
+    // any zoom that changes the bar's width by more than a hundredth of a
+    // pixel (0.06 px at 1.0005 here).
     for (const zoom of [2, 0.8, 1.0005]) {
       it(`leaves the bar to the browser under a zoom of ${zoom}`, async () => {
         const el = await openModal();
