@@ -396,7 +396,10 @@ describe('comfort-band-modal tab a11y', () => {
   // a focused element that's partly in view, so the bar does it.
   describe('in a tab bar narrower than its tabs', () => {
     afterEach(() => vi.restoreAllMocks());
-    /** Focus tab `i` from the close button, as Tab moves it. */
+    /** Give tab `i` focus from the close button, outside the bar. It stands
+     *  for focus arriving by Tab (which reaches only the selected tab) or,
+     *  with `pointer`, by a tap; the handler doesn't look at which tab is
+     *  selected, so the tests focus any tab this way. */
     const focusTab = (el: ComfortBandModal, i: number) => {
       el.shadowRoot!.querySelector<HTMLElement>('.close')!.focus();
       getTabs(el)[i].focus();
@@ -468,8 +471,9 @@ describe('comfort-band-modal tab a11y', () => {
     });
 
     // Each step from where the last one left the bar, its edge on a whole
-    // pixel and on a part pixel (as the floating dialog's often is). In
-    // right-to-left the offsets run negative and the arrows swap (#114).
+    // pixel and on part pixels below and above a half (as the floating
+    // dialog's often is). In right-to-left the offsets run negative and the
+    // arrows swap (#114).
     for (const [rtl, steps] of [
       [
         false,
@@ -490,7 +494,7 @@ describe('comfort-band-modal tab a11y', () => {
         ],
       ],
     ] as const) {
-      for (const left of [30, 30.25]) {
+      for (const left of [30, 30.25, 30.75]) {
         it(`scrolls no further than it needs, from where the bar lies at ${left} px${rtl ? ', in right-to-left' : ''}`, async () => {
           const el = await openModal();
           const bar = layOutBar(el, { width: 120, left, rtl });
@@ -573,12 +577,13 @@ describe('comfort-band-modal tab a11y', () => {
     // between them: the browser's own scrolling is left as it was under
     // any zoom that changes the bar's width by more than a hundredth of a
     // pixel (0.06 px at 1.0005 here).
+    // The next tab (partly hidden), then the last (wholly hidden).
     for (const rtl of [false, true]) {
       for (const zoom of [2, 0.8, 1.0005]) {
         it(`leaves the bar to the browser under a zoom of ${zoom}${rtl ? ', in right-to-left' : ''}`, async () => {
           const el = await openModal();
           const bar = layOutBar(el, { width: 120, zoom, rtl });
-          await pressKey(el, 'ArrowRight');
+          await pressKey(el, rtl ? 'ArrowLeft' : 'ArrowRight');
           await pressKey(el, 'End');
           expect(bar.scrollLeft).toBe(0);
         });
@@ -634,21 +639,35 @@ describe('comfort-band-modal tab a11y', () => {
       expect(hidden(el, bar).schedule).toEqual([0, 0]);
     });
 
-    // A quarter of a pixel hidden is still hidden, at either end, with the
-    // bar scrolled part way.
-    for (const [edge, widths, from, to] of [
-      ['start', [56.75, 84, 82], 57, 56],
-      ['end', [56, 84.25, 82], 20, 21],
-    ] as const) {
-      it(`scrolls a tab hidden by a quarter of a pixel at the ${edge}`, async () => {
-        const el = await openModal();
-        const bar = layOutBar(el, { width: 120, widths: [...widths] });
-        bar.scrollLeft = from;
-        expect(hidden(el, bar).schedule).toEqual(edge === 'start' ? [0.25, 0] : [0, 0.25]);
-        focusTab(el, 1);
-        expect(bar.scrollLeft).toBe(to);
-        expect(hidden(el, bar).schedule).toEqual([0, 0]);
-      });
+    // A quarter of a pixel hidden is still hidden, and so is a 64th, the
+    // smallest step browsers lay out in: at the bar's left and right edges,
+    // with the bar scrolled part way and its own left edge on a whole pixel
+    // and on a part pixel. Schedule sticks out by `h` because Now or
+    // Schedule has a part-pixel width.
+    for (const rtl of [false, true]) {
+      for (const side of ['left', 'right'] as const) {
+        for (const h of [1 / 4, 1 / 64]) {
+          for (const left of [0, 30.25]) {
+            it(`scrolls a tab hidden by ${h} px at the bar's ${side} edge, from ${left} px${rtl ? ', in right-to-left' : ''}`, async () => {
+              const el = await openModal();
+              // Now's part pixel puts Schedule over the left edge in
+              // left-to-right and the right edge in right-to-left.
+              const nowWider = (side === 'left') !== rtl;
+              const widths = nowWider ? [57 - h, 84, 82] : [56, 84 + h, 82];
+              const [from, to] = nowWider ? [57, 56] : [20, 21];
+              const sign = rtl ? -1 : 1;
+              const bar = layOutBar(el, { width: 120, left, widths, rtl });
+              bar.scrollLeft = sign * from;
+              const [atLeft, atRight] = hidden(el, bar).schedule;
+              expect(side === 'left' ? atLeft : atRight).toBeCloseTo(h, 3);
+              expect(side === 'left' ? atRight : atLeft).toBe(0);
+              focusTab(el, 1);
+              expect(bar.scrollLeft).toBe(sign * to);
+              expect(hidden(el, bar).schedule).toEqual([0, 0]);
+            });
+          }
+        }
+      }
     }
 
     // When the page gets focus back from another window, Chromium gives the
