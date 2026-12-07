@@ -9545,6 +9545,14 @@ It.styles = [
         color: var(--cb-accent, var(--primary-color, #03a9f4));
         border-bottom-color: var(--cb-accent, var(--primary-color, #03a9f4));
       }
+      /* Keyboard focus: the card's own ring, in the accent colour as on its
+         tiles and slider, drawn inside the tab. Safari draws its ring
+         outside, and the tab bar, which scrolls, cut it off at the top and
+         bottom and at its ends (#118). Every browser gets this one. */
+      nav button:focus-visible {
+        outline: 2px solid var(--cb-accent, var(--primary-color, #03a9f4));
+        outline-offset: -4px;
+      }
       /* Forced colours (a Windows contrast theme) give every tab the text
          colour, words and underline, so the tab on show looked like the
          others. There the theme's selection colours fill it, as the History
@@ -9990,7 +9998,7 @@ Ni = hs([
   preview: !1
 });
 console.info(
-  "%c COMFORT-BAND-CARD %c v0.22.19 ",
+  "%c COMFORT-BAND-CARD %c v0.22.20 ",
   "color:white;background:#2196F3;padding:2px 4px;border-radius:3px",
   "color:#000;background:#fff;padding:2px 4px;border-radius:3px"
 );
