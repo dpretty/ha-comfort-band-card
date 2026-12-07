@@ -142,7 +142,7 @@ describe('#109 the tabs in right-to-left', () => {
 
   // Every rule naming a choice, the editor's select or the current row,
   // listed, and each pinned whole (the `:dir(rtl)` ones in the arrow tests
-  // below): a later declaration in one of them, or another rule restoring the
+  // below, the forced-colours ones in #112's): a later declaration in one of them, or another rule restoring the
   // left-to-right arrow, room or bar, fails here.
   it('draws the choices, the editor select and the current row only by these rules', () => {
     const naming = (tag: string, name: RegExp) =>
@@ -154,12 +154,14 @@ describe('#109 the tabs in right-to-left', () => {
       ['', '.choice'],
       ['', '.choice:dir(rtl)'],
       ['', '.choice:disabled'],
+      ['@media (forced-colors: active)', '.choice'],
     ]);
     expect(naming('comfort-band-card-editor', /(^|[\s,>+~])select\b/)).toEqual([
       ['', "select, input[type='text'], input[type='checkbox']"],
       ['', 'select'],
       ['', 'select:dir(rtl)'],
       ['', 'select:focus-visible'],
+      ['@media (forced-colors: active)', 'select'],
     ]);
     expect(naming('comfort-band-schedule-tab', /\.current\b/)).toEqual([
       ['', '.row.read:not(.current):hover'],

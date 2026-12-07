@@ -110,6 +110,17 @@ export class ComfortBandCardEditor extends LitElement {
         outline: 2px solid var(--primary-color, #03a9f4);
         outline-offset: 1px;
       }
+      /* Forced colours (a Windows contrast theme) drop the arrow's
+         gradients in Chromium, so nothing marked a select as a drop-down
+         (#112). There the browser draws the select itself, arrow, focus
+         and disabled looks included, in the theme's colours. */
+      @media (forced-colors: active) {
+        select {
+          -webkit-appearance: auto;
+          appearance: auto;
+          background-image: none;
+        }
+      }
       /* Browsers vary in how much they let us style options, but set
          theme-aware defaults so most cases are readable in dark mode. */
       option {

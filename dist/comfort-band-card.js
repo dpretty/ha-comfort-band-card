@@ -4313,6 +4313,17 @@ kn.styles = [
       .choice:disabled {
         opacity: 0.6;
       }
+      /* Forced colours (a Windows contrast theme) drop the arrow's
+         gradients in Chromium, so nothing marked a choice as a drop-down
+         (#112). There the browser draws the select itself, arrow, focus
+         and disabled looks included, in the theme's colours. */
+      @media (forced-colors: active) {
+        .choice {
+          -webkit-appearance: auto;
+          appearance: auto;
+          background-image: none;
+        }
+      }
       .note {
         margin-top: var(--cb-gap-sm);
         font-size: 12px;
@@ -9825,6 +9836,17 @@ bo.styles = [
         outline: 2px solid var(--primary-color, #03a9f4);
         outline-offset: 1px;
       }
+      /* Forced colours (a Windows contrast theme) drop the arrow's
+         gradients in Chromium, so nothing marked a select as a drop-down
+         (#112). There the browser draws the select itself, arrow, focus
+         and disabled looks included, in the theme's colours. */
+      @media (forced-colors: active) {
+        select {
+          -webkit-appearance: auto;
+          appearance: auto;
+          background-image: none;
+        }
+      }
       /* Browsers vary in how much they let us style options, but set
          theme-aware defaults so most cases are readable in dark mode. */
       option {
@@ -9998,7 +10020,7 @@ Ni = hs([
   preview: !1
 });
 console.info(
-  "%c COMFORT-BAND-CARD %c v0.22.20 ",
+  "%c COMFORT-BAND-CARD %c v0.22.21 ",
   "color:white;background:#2196F3;padding:2px 4px;border-radius:3px",
   "color:#000;background:#fff;padding:2px 4px;border-radius:3px"
 );
