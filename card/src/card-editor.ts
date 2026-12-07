@@ -112,8 +112,9 @@ export class ComfortBandCardEditor extends LitElement {
       }
       /* Forced colours (a Windows contrast theme) drop the arrow's
          gradients in Chromium, so nothing marked a select as a drop-down
-         (#112). There the browser draws the select itself, arrow, focus
-         and disabled looks included, in the theme's colours. */
+         (#112). There the browser's look is turned back on, so it draws
+         its own arrow, in the theme's colours; the border, padding and
+         focus ring stay the card's. */
       @media (forced-colors: active) {
         select {
           -webkit-appearance: auto;

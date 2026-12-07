@@ -142,8 +142,9 @@ describe('#109 the tabs in right-to-left', () => {
 
   // Every rule naming a choice, the editor's select or the current row,
   // listed, and each pinned whole (the `:dir(rtl)` ones in the arrow tests
-  // below, the forced-colours ones in #112's): a later declaration in one of them, or another rule restoring the
-  // left-to-right arrow, room or bar, fails here.
+  // below, the forced-colours ones in #112's): a later declaration in one
+  // of them, or another rule restoring the left-to-right arrow, room or
+  // bar, fails here.
   it('draws the choices, the editor select and the current row only by these rules', () => {
     const naming = (tag: string, name: RegExp) =>
       cssRules(tag)

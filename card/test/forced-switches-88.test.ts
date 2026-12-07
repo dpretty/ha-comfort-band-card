@@ -94,10 +94,11 @@ describe('#88 the Settings switches in forced colours', () => {
     ]);
   });
 
-  // So no other forced-colours rule, under any selector, undoes them there,
-  // and no other rule opts in or out of forced colours. (A rule outside
+  // So no other forced-colours rule, under any selector, undoes them there
+  // (#112's, for the choices, sets only their look, which a switch doesn't
+  // take), and no other rule opts in or out of forced colours. (A rule outside
   // forced colours can still reach the opted-out switch: see above.)
-  it("are, with #112's choices, the Settings tab's only forced-colours rules, and its only forced-color-adjust", () => {
+  it("with #112's choices, are the tab's only forced-colours rules and only forced-color-adjust", () => {
     const rules = settings();
     expect(rules.filter((r) => r.at.includes('forced-colors')).map((r) => r.selector)).toEqual([
       '.toggle',
