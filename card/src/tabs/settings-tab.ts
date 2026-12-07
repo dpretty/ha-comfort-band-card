@@ -499,6 +499,18 @@ export class ComfortBandSettingsTab extends LitElement {
       .choice:disabled {
         opacity: 0.6;
       }
+      /* Forced colours (a Windows contrast theme) drop the arrow's
+         gradients in Chromium, so nothing marked a choice as a drop-down
+         (#112). There the browser's look is turned back on, so it draws
+         its own arrow, in the theme's colours; the border, padding and
+         focus ring stay the card's. */
+      @media (forced-colors: active) {
+        .choice {
+          -webkit-appearance: auto;
+          appearance: auto;
+          background-image: none;
+        }
+      }
       .note {
         margin-top: var(--cb-gap-sm);
         font-size: 12px;
