@@ -52,6 +52,13 @@ describe('#87 the tab on show in forced colours', () => {
           'border-bottom-color: var(--cb-accent, var(--primary-color, #03a9f4));',
       },
       {
+        at: '',
+        selector: 'nav button:focus-visible',
+        body:
+          'outline: 2px solid var(--cb-accent, var(--primary-color, #03a9f4)); ' +
+          'outline-offset: -4px;',
+      },
+      {
         at: FORCED,
         selector: ON_SHOW,
         body:
