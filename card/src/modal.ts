@@ -409,6 +409,49 @@ export class ComfortBandModal extends LitElement {
     });
   };
 
+  /**
+   * A tab that takes keyboard focus comes wholly into view in the tab bar
+   * (#93). The bar scrolls when it's narrower than its tabs (a narrow
+   * window, the browser's zoom, a wide font). Chromium doesn't scroll a
+   * focused element that's already partly in view, nor WebKit unless
+   * little of it shows, so End, an arrow round the end or Shift+Tab back
+   * from the panel left Advanced partly hidden, its words and focus ring
+   * cut off.
+   *
+   * - Keyboard focus only: a tap or click focuses the tab on the press,
+   *   and a bar scrolled then would move the tab from under the pointer,
+   *   so the release could land on the next tab and the tap be lost.
+   * - Focus moving to the tab from within the page only. When the page
+   *   gets focus back from another window, Chromium gives the tab that
+   *   kept it a focusin with nothing it came from; the bar stays where it
+   *   was left, as a click bringing the page back may land on it. Focus
+   *   coming back from the browser's own toolbar (Shift+Tab after Tab
+   *   left the page) comes from nothing too, so there the browser's own
+   *   scrolling is left as it was.
+   * - Only the bar scrolls, not the dialog or the page.
+   * - Its edges are measured as laid out, so this holds in right-to-left
+   *   too, where its scroll offsets run the other way.
+   * - It's rounded up, since WebKit drops the part of a part pixel.
+   * - Not under a CSS zoom on the card or dashboard: there the boxes are
+   *   in the page's pixels and the scroll offset in the bar's own, and
+   *   WebKit rounds between the two, so the scroll can't be made exact.
+   *   The browser's own scrolling is left as it was. A zoom shows as the
+   *   bar's box and its computed width, which is in its own pixels,
+   *   differing by more than a hundredth of a pixel; without one they
+   *   differ only by Chromium's rounding of the width to six significant
+   *   digits.
+   */
+  private _onTablistFocusin = (e: FocusEvent): void => {
+    const tab = e.target as Element;
+    if (!e.relatedTarget || !tab.matches(':focus-visible')) return;
+    const bar = e.currentTarget as HTMLElement;
+    const box = bar.getBoundingClientRect();
+    if (Math.abs(box.width - parseFloat(getComputedStyle(bar).width)) > 0.01) return;
+    const { left, right } = tab.getBoundingClientRect();
+    if (left < box.left) bar.scrollLeft -= Math.ceil(box.left - left);
+    else if (right > box.right) bar.scrollLeft += Math.ceil(right - box.right);
+  };
+
   protected override render() {
     if (!this._isOpen) return nothing;
     const title = this.zoneName || this.zone || 'Comfort Band';
@@ -424,7 +467,7 @@ export class ComfortBandModal extends LitElement {
             <h2>${title}</h2>
             <button class="close" @click=${this.close} aria-label="Close">×</button>
           </header>
-          <nav role="tablist" @keydown=${this._onTablistKeydown}>
+          <nav role="tablist" @keydown=${this._onTablistKeydown} @focusin=${this._onTablistFocusin}>
             ${TABS.map(
               (t) => html`
                 <button
