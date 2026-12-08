@@ -52,12 +52,18 @@ describe('#96 a Settings switch hovered in forced colours', () => {
     expect(decls(find(FORCED, ON).body)).toEqual([['box-shadow', 'inset 0 0 0 2px ButtonText']]);
   });
 
-  // The on edge sits where the fill meets the page. In a colour many themes
-  // make the page's own (HighlightText or Canvas), the switch would only
-  // look 2 px smaller on every side.
-  it("doesn't edge an on switch in the page's colour", () => {
-    const edge = decls(find(FORCED, ON).body).find(([p]) => p === 'box-shadow')![1];
-    expect(edge).not.toMatch(/\b(HighlightText|Canvas|Field)\b/);
+  // Each hover edge sits where the switch meets the page. In a colour many
+  // themes make the page's own, or none, the on switch would only look 2 px
+  // smaller on every side and the off one lose its outline: the page and
+  // field colours, the selection colour's text, the button face (an off
+  // switch's track) and the old names for them, and transparent.
+  it("edges neither switch in the page's colour", () => {
+    const PAGE =
+      /\b(Canvas|Field|HighlightText|ButtonFace|Window|ButtonHighlight|ThreeDFace|ThreeDHighlight|ThreeDLightShadow|Background|AppWorkspace|InfoBackground|Menu|Scrollbar|transparent)\b/i;
+    for (const selector of [OFF, ON]) {
+      const edge = decls(find(FORCED, selector).body).find(([p]) => p === 'box-shadow')![1];
+      expect(edge, selector).not.toMatch(PAGE);
+    }
   });
 
   // Each wins where it should: the off one over the switch's forced edge
@@ -72,6 +78,7 @@ describe('#96 a Settings switch hovered in forced colours', () => {
     expect(specificity(OFF)).toBeGreaterThan(specificity('.toggle'));
     expect(off.i).toBeGreaterThan(edge.i);
     expect(off.i).toBeGreaterThan(normal.i);
+    expect(decls(off.body)).toContainEqual(['filter', 'none']);
     expect(specificity(ON)).toBeGreaterThan(specificity(".toggle[aria-checked='true']"));
     expect(specificity(ON)).toBeGreaterThan(specificity(OFF));
     expect(on.i).toBeGreaterThan(onFill.i);

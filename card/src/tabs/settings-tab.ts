@@ -379,7 +379,7 @@ export class ComfortBandSettingsTab extends LitElement {
            forced colours (#96). There its edge takes the other state's
            colour instead: off, the selection colour; on, the button text
            colour. Not the selection colour's text: many themes make it the
-           page's colour, so at the edge it only made the switch look
+           page's colour, so at the edge it would only make the switch look
            smaller. No filter, so the colours stay the theme's. Only the
            2 px inset edge changes: nothing moves or changes size. */
         .toggle:hover:not([aria-disabled='true']) {
