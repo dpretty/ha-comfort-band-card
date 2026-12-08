@@ -27,6 +27,17 @@ describe('#124 pinNow', () => {
     expect(Math.floor(Date.now() / 1000)).toBe(now);
   });
 
+  // The second it stops at is the current one, not the next.
+  it('stops the clock at the current second, part of it dropped', () => {
+    const read = vi.spyOn(Date, 'now').mockReturnValue(1_763_640_000_900);
+    try {
+      expect(pinNow()).toBe(1_763_640_000);
+    } finally {
+      read.mockRestore();
+    }
+    expect(Date.now()).toBe(1_763_640_000_000);
+  });
+
   // Seconds read from the real clock are what failed: the chart's tests
   // take their "now" from pinNow, or from a fixed date.
   it('leaves no history chart test taking its now in seconds from the real clock', () => {
@@ -42,7 +53,7 @@ describe('#124 pinNow', () => {
     }
   });
 
-  // Runs after the first test, in order: the real clock is back.
+  // Runs after the tests above, in order: the real clock is back.
   it('gives the real clock back when the test ends', async () => {
     expect(vi.isFakeTimers()).toBe(false);
     const a = Date.now();
