@@ -5,7 +5,7 @@
  * properties, await `updateComplete`. This file just dries up the boilerplate.
  */
 
-import { vi } from 'vitest';
+import { onTestFinished, vi } from 'vitest';
 import type { HassConnection, UnsubscribeFunc } from '../src/types.js';
 
 interface LitLike extends HTMLElement {
@@ -25,6 +25,24 @@ export async function mount<K extends keyof HTMLElementTagNameMap>(
 
 export function teardown(): void {
   document.body.innerHTML = '';
+}
+
+/**
+ * Stops the clock at the current whole second for the rest of the test and
+ * returns it in seconds (#124). The history chart takes its own "now" when
+ * it draws: read separately, the test's and the chart's could fall either
+ * side of a second, and a test expecting the chart to end at the test's
+ * "now" failed. Only `Date` is faked, so Lit's updates, promises and timers
+ * run as before; the real clock is back when the test ends.
+ */
+export function pinNow(): number {
+  const now = Math.floor(Date.now() / 1000);
+  vi.useFakeTimers({ toFake: ['Date'] });
+  vi.setSystemTime(now * 1000);
+  onTestFinished(() => {
+    vi.useRealTimers();
+  });
+  return now;
 }
 
 /**

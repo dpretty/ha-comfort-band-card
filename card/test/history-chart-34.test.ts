@@ -12,7 +12,7 @@ import {
 } from '../src/history-chart.js';
 import type { ComfortBandHistoryChart } from '../src/history-chart.js';
 import type { HomeAssistant, HassConnection } from '../src/types.js';
-import { captureSubscription, mount, teardown } from './_fixture.js';
+import { captureSubscription, mount, pinNow, teardown } from './_fixture.js';
 import { cssRules } from './_css.js';
 
 // #34: a readout of the values at the pointer, a range picker, heating and
@@ -438,7 +438,7 @@ describe('comfort-band-history-chart ranges (#34)', () => {
 
   it('asks nothing new for the range already shown, leaving its chart as it is', async () => {
     const { el, sub } = await chart(FULL);
-    const now = Math.floor(Date.now() / 1000);
+    const now = pinNow();
     internals(el)._plot = fakePlot(3);
     sub.emit({ states: ROOM(now) });
     await el.updateComplete;
@@ -453,7 +453,7 @@ describe('comfort-band-history-chart ranges (#34)', () => {
   // With a chart drawn, it stays until the new range's history arrives.
   it('keeps the chart while another range loads, the readout saying so', async () => {
     const { el, sub } = await chart(FULL);
-    const now = Math.floor(Date.now() / 1000);
+    const now = pinNow();
     internals(el)._plot = fakePlot(3);
     sub.emit({
       states: {
@@ -523,7 +523,7 @@ describe('comfort-band-history-chart: a range picked with no chart drawn (#34 re
   // Taken off the page, the chart goes; back on, it's loading.
   it('shows the loading message when put back on the page while a range loads', async () => {
     const { el, sub } = await chart(FULL);
-    const now = Math.floor(Date.now() / 1000);
+    const now = pinNow();
     internals(el)._plot = fakePlot(3);
     sub.emit({ states: ROOM(now) });
     await el.updateComplete;
@@ -541,7 +541,7 @@ describe('comfort-band-history-chart: a range picked with no chart drawn (#34 re
   // room's: the loading message, as for any change of entities.
   it('shows the loading message for another room picked while a range loads', async () => {
     const { el, sub } = await chart(FULL);
-    const now = Math.floor(Date.now() / 1000);
+    const now = pinNow();
     internals(el)._plot = fakePlot(3);
     sub.emit({ states: ROOM(now) });
     await el.updateComplete;
@@ -557,7 +557,7 @@ describe('comfort-band-history-chart: a range picked with no chart drawn (#34 re
   // Whichever entity changes, not the room's alone.
   it('shows the loading message for another band edge picked while a range loads', async () => {
     const { el, sub } = await chart(FULL);
-    const now = Math.floor(Date.now() / 1000);
+    const now = pinNow();
     internals(el)._plot = fakePlot(3);
     sub.emit({ states: ROOM(now) });
     await el.updateComplete;
@@ -574,7 +574,7 @@ describe('comfort-band-history-chart: another room (#34 review)', () => {
   // Only a range pick keeps the chart drawn while the new history loads.
   it('shows the loading message for another room, as main does', async () => {
     const { el, sub } = await chart(FULL);
-    const now = Math.floor(Date.now() / 1000);
+    const now = pinNow();
     internals(el)._plot = fakePlot(3);
     sub.emit({
       states: {
@@ -598,7 +598,7 @@ describe('comfort-band-history-chart readout (#34)', () => {
   /** A chart with history delivered: a stand-in for uPlot drawn. */
   async function withHistory(props = OVERLAYS) {
     const { el, sub } = await chart(props);
-    const now = Math.floor(Date.now() / 1000);
+    const now = pinNow();
     const count = props === OVERLAYS ? 5 : 3;
     internals(el)._plot = fakePlot(count);
     sub.emit({
@@ -625,7 +625,7 @@ describe('comfort-band-history-chart readout (#34)', () => {
   // as not: "Now" is now's (#34 review).
   it('gives now’s heating or cooling as "Now", whenever the last reading was', async () => {
     const { el, sub } = await chart(FULL);
-    const now = Math.floor(Date.now() / 1000);
+    const now = pinNow();
     internals(el)._plot = fakePlot(3);
     const room = {
       'sensor.gym_room_temperature': [{ s: '19.4', lu: now - 900 }],
@@ -650,7 +650,7 @@ describe('comfort-band-history-chart readout (#34)', () => {
 
   it('runs the chart to now, with each heating or cooling change on its time axis', async () => {
     const { el, sub } = await chart(FULL);
-    const now = Math.floor(Date.now() / 1000);
+    const now = pinNow();
     internals(el)._plot = fakePlot(3);
     sub.emit({
       states: {
@@ -687,7 +687,7 @@ describe('comfort-band-history-chart readout (#34)', () => {
   // The stream's updates change nothing else the readout would redraw for.
   it('gives a live update’s values at once', async () => {
     const { el, sub } = await chart(FULL);
-    const now = Math.floor(Date.now() / 1000);
+    const now = pinNow();
     internals(el)._plot = fakePlot(3);
     sub.emit({
       states: {
@@ -722,7 +722,7 @@ describe('comfort-band-history-chart readout (#34)', () => {
     internals(el)._cursorIdx = 0;
     await el.updateComplete;
     // Two hours ago: today's time, or yesterday's with its weekday.
-    const when = readoutTime((now - 7200) * 1000, Date.now(), {
+    const when = readoutTime((now - 7200) * 1000, now * 1000, {
       locale: { language: 'en-GB', time_format: '24' },
     } as never);
     expect(readout(el)).toBe(
