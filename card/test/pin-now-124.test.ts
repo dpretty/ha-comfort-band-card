@@ -27,15 +27,18 @@ describe('#124 pinNow', () => {
     expect(Math.floor(Date.now() / 1000)).toBe(now);
   });
 
-  // A whole-second "now" read from the real clock is what failed: the
-  // chart's tests take theirs from pinNow.
-  it('leaves no history chart test taking a whole-second now from the real clock', () => {
+  // Seconds read from the real clock are what failed: the chart's tests
+  // take their "now" from pinNow, or from a fixed date.
+  it('leaves no history chart test taking its now in seconds from the real clock', () => {
     for (const [name, source] of [
       ['history-chart.test.ts', chartTests],
       ['history-chart-34.test.ts', chart34Tests],
     ] as const) {
       expect(source, name).toContain('pinNow()');
-      expect(source, name).not.toMatch(/Math\.floor\(\s*Date\.now\(\)\s*\/\s*1000\s*\)/);
+      expect(source, name).not.toMatch(/(Date\.now\(\)|new Date\(\)(\.getTime\(\))?)\s*\/\s*1000/);
+      for (const [, value] of source.matchAll(/\b(?:const|let|var)\s+now\s*=\s*([^;]+);/g)) {
+        expect(value, name).not.toMatch(/Date\.now\(|new Date\(\)|performance\.now\(/);
+      }
     }
   });
 
