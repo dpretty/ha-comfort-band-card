@@ -7,7 +7,7 @@ import {
 } from '../src/tabs/diagnostics-tab.js';
 import type { ZoneEntities } from '../src/helpers.js';
 import type { HomeAssistant } from '../src/types.js';
-import { mount, stubConnection, teardown } from './_fixture.js';
+import { mount, pinNow, stubConnection, teardown } from './_fixture.js';
 
 afterEach(teardown);
 
@@ -507,6 +507,9 @@ describe('comfort-band-diagnostics-tab feedback', () => {
   });
 
   it('says when each was, starting with a capital', async () => {
+    // The tab reads the clock again when it draws: pinned, so midnight can't
+    // pass between the two and make yesterday two days ago (#127).
+    pinNow();
     const noonYesterday = new Date();
     noonYesterday.setDate(noonYesterday.getDate() - 1);
     noonYesterday.setHours(12, 0, 0, 0);
