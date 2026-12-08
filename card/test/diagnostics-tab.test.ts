@@ -508,11 +508,13 @@ describe('comfort-band-diagnostics-tab feedback', () => {
 
   it('says when each was, starting with a capital', async () => {
     // The tab reads the clock again when it draws: pinned, so midnight can't
-    // pass between the two and make yesterday two days ago (#127).
+    // pass between the two and make yesterday two days ago (#127). Noon
+    // first, then back a day: where the clocks go forward at 23:00, the day
+    // before's late evening doesn't exist and would roll on into today.
     pinNow();
     const noonYesterday = new Date();
-    noonYesterday.setDate(noonYesterday.getDate() - 1);
     noonYesterday.setHours(12, 0, 0, 0);
+    noonYesterday.setDate(noonYesterday.getDate() - 1);
     const callWS = vi.fn().mockResolvedValue({
       entries: [{ ...entry(0), timestamp: noonYesterday.toISOString() }],
     });
