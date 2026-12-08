@@ -8,7 +8,7 @@ import {
   subscribeHistory,
 } from '../src/history-data.js';
 import type { HomeAssistant, HassConnection } from '../src/types.js';
-import { captureSubscription, stubConnection } from './_fixture.js';
+import { captureSubscription, pinNow, stubConnection } from './_fixture.js';
 
 describe('history-data: numericSeries', () => {
   it('returns an empty array for undefined input', () => {
@@ -154,6 +154,9 @@ describe('history-data: subscribeHistory', () => {
   }
 
   it('issues a history/stream subscription with the requested entities + window', async () => {
+    // The clock pinned, so the window's start is exact however long the
+    // machine takes between the two reads (#124).
+    pinNow();
     const sub = captureSubscription();
     await subscribeHistory(makeHass(sub.connection), ['sensor.a', 'sensor.b'], 12, () => {});
     expect(sub.callCount).toBe(1);
@@ -164,9 +167,7 @@ describe('history-data: subscribeHistory', () => {
     expect(msg.minimal_response).toBe(false);
     expect(msg.significant_changes_only).toBe(false);
     // start_time is an ISO string of (now - hours).
-    const start = Date.parse(msg.start_time as string);
-    expect(Date.now() - start).toBeGreaterThanOrEqual(12 * 60 * 60 * 1000 - 1000);
-    expect(Date.now() - start).toBeLessThanOrEqual(12 * 60 * 60 * 1000 + 1000);
+    expect(msg.start_time).toBe(new Date(Date.now() - 12 * 60 * 60 * 1000).toISOString());
   });
 
   it('passes through the initial event to the callback as the merged snapshot', async () => {

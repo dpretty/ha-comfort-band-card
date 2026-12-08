@@ -2,7 +2,7 @@ import { afterEach, describe, it, expect, vi } from 'vitest';
 import '../src/history-chart.js';
 import type { ComfortBandHistoryChart } from '../src/history-chart.js';
 import type { HomeAssistant, HassConnection } from '../src/types.js';
-import { captureSubscription, mount, stubConnection, teardown } from './_fixture.js';
+import { captureSubscription, mount, pinNow, stubConnection, teardown } from './_fixture.js';
 
 afterEach(teardown);
 
@@ -226,7 +226,7 @@ describe('comfort-band-history-chart', () => {
 
     // Emit on the FIRST subscription (now stale). The chart should
     // ignore it because gen has advanced.
-    const now = Math.floor(Date.now() / 1000);
+    const now = pinNow();
     sub.subscriptions[0].callback({
       states: {
         'sensor.gym_room_temperature': [{ s: '21.0', lu: now - 60 }],
