@@ -28,17 +28,24 @@ export function teardown(): void {
 }
 
 /**
- * Stops the clock at the current whole second for the rest of the test and
- * returns it in seconds (#124). The history chart takes its own "now" when
- * it draws: read separately, the test's and the chart's could fall either
- * side of a second, and a test expecting the chart to end at the test's
- * "now" failed. Only `Date` is faked, so Lit's updates, promises and timers
- * run as before; the real clock is back when the test ends.
+ * Stops the clock for the rest of the test at the last millisecond of the
+ * current second, and returns that second (#124). The history chart takes
+ * its own "now" when it draws: read separately, the test's and the chart's
+ * could fall either side of a second, and a test expecting the chart to end
+ * at the test's "now" failed. The last millisecond, so a chart rounding its
+ * "now" up rather than down would still be a second out. Only `Date` is
+ * faked: Lit's updates, promises and timers run as before. The real clock
+ * is back when the test ends, unless it's skipped after pinning (vitest
+ * runs no hooks then). With fake timers already on, `Date` would stay real,
+ * so it throws.
  */
 export function pinNow(): number {
+  if (vi.isFakeTimers()) {
+    throw new Error('pinNow: fake timers are already on, so Date would stay real');
+  }
   const now = Math.floor(Date.now() / 1000);
   vi.useFakeTimers({ toFake: ['Date'] });
-  vi.setSystemTime(now * 1000);
+  vi.setSystemTime(now * 1000 + 999);
   onTestFinished(() => {
     vi.useRealTimers();
   });
