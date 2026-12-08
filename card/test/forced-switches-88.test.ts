@@ -99,7 +99,7 @@ describe('#88 the Settings switches in forced colours', () => {
       {
         at: FORCED,
         selector: ".toggle[aria-checked='true']:hover:not([aria-disabled='true'])",
-        body: 'box-shadow: inset 0 0 0 2px HighlightText;',
+        body: 'box-shadow: inset 0 0 0 2px ButtonText;',
       },
     ]);
   });

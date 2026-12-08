@@ -4190,16 +4190,18 @@ kn.styles = [
           background: HighlightText;
         }
         /* Hovered, a switch's cue is a filter, which barely showed in
-           forced colours (#96). There, off, its edge takes the selection
-           colour; on, a ring in that colour's text goes inside the fill, as
-           on the tab on show (#87). No filter, so the colours stay the
-           theme's. Only the ring changes: nothing moves. */
+           forced colours (#96). There its edge takes the other state's
+           colour instead: off, the selection colour; on, the button text
+           colour. Not the selection colour's text: many themes make it the
+           page's colour, so at the edge it only made the switch look
+           smaller. No filter, so the colours stay the theme's. Only the
+           2 px inset edge changes: nothing moves or changes size. */
         .toggle:hover:not([aria-disabled='true']) {
           filter: none;
           box-shadow: inset 0 0 0 2px Highlight;
         }
         .toggle[aria-checked='true']:hover:not([aria-disabled='true']) {
-          box-shadow: inset 0 0 0 2px HighlightText;
+          box-shadow: inset 0 0 0 2px ButtonText;
         }
       }
       .info-value {

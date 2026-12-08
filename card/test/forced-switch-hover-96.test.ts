@@ -3,10 +3,10 @@
  * Windows contrast theme), opted out of forcing, and their only hover cue
  * was the normal one, a brightness filter: an off switch's track barely
  * changed (not at all in a dark theme), and an on one darkened 8%. There,
- * hovered and not busy, an off switch's edge now takes the selection colour
- * (Highlight), and an on switch gets a ring in that colour's text
- * (HighlightText) inside its fill, as #87's tab on show. No filter, so the
- * colours stay the theme's; only the ring changes, so nothing moves.
+ * hovered and not busy, a switch's edge takes the other state's colour: an
+ * off switch's the selection colour (Highlight), an on switch's the button
+ * text colour (ButtonText). No filter, so the colours stay the theme's;
+ * only the 2 px inset edge changes, so nothing moves or changes size.
  *
  * jsdom has no forced colours, hover or layout, so this pins the rules; the
  * look was checked in Chromium's forced-colours emulation.
@@ -28,8 +28,9 @@ const decls = (body: string) =>
     .filter(([p]) => p)
     .map(([p, v]) => [p!, v ?? ''] as const);
 
-/** Classes, attributes and pseudo-classes in a simple selector, those in
- *  `:not()` included: its specificity here, where there are no IDs. */
+/** Classes, attributes and pseudo-classes in a compound selector, those in
+ *  `:not()` included: its specificity for the four selectors used here,
+ *  which have no IDs, element names, `:is()` or `:where()`. */
 const specificity = (selector: string) =>
   (selector.match(/\.[\w-]+|\[[^\]]+\]|:(?!not\()[\w-]+/g) ?? []).length;
 
@@ -43,12 +44,20 @@ describe('#96 a Settings switch hovered in forced colours', () => {
     return { i, body: all[i]!.body };
   };
 
-  it('edges an off switch in the selection colour and rings an on one inside, with no filter', () => {
+  it("edges an off switch in the selection colour and an on one in the button text's, with no filter", () => {
     expect(decls(find(FORCED, OFF).body)).toEqual([
       ['filter', 'none'],
       ['box-shadow', 'inset 0 0 0 2px Highlight'],
     ]);
-    expect(decls(find(FORCED, ON).body)).toEqual([['box-shadow', 'inset 0 0 0 2px HighlightText']]);
+    expect(decls(find(FORCED, ON).body)).toEqual([['box-shadow', 'inset 0 0 0 2px ButtonText']]);
+  });
+
+  // The on edge sits where the fill meets the page. In a colour many themes
+  // make the page's own (HighlightText or Canvas), the switch would only
+  // look 2 px smaller on every side.
+  it("doesn't edge an on switch in the page's colour", () => {
+    const edge = decls(find(FORCED, ON).body).find(([p]) => p === 'box-shadow')![1];
+    expect(edge).not.toMatch(/\b(HighlightText|Canvas|Field)\b/);
   });
 
   // Each wins where it should: the off one over the switch's forced edge
@@ -69,8 +78,8 @@ describe('#96 a Settings switch hovered in forced colours', () => {
   });
 
   // A busy switch (`aria-disabled`, a call going through) doesn't change,
-  // as outside forced colours; and the ring is as wide as the off edge it
-  // replaces, drawn inside, so nothing moves or changes size.
+  // as outside forced colours; and each hover edge is as wide as the off
+  // switch's edge at rest, drawn inside, so nothing moves or changes size.
   it('leaves a busy switch alone and moves nothing', () => {
     for (const selector of [OFF, ON]) {
       expect(selector).toContain(":not([aria-disabled='true'])");
@@ -80,8 +89,8 @@ describe('#96 a Settings switch hovered in forced colours', () => {
     }
     const rest = decls(find(FORCED, '.toggle').body).find(([p]) => p === 'box-shadow')![1];
     for (const selector of [OFF, ON]) {
-      const ring = decls(find(FORCED, selector).body).find(([p]) => p === 'box-shadow')![1];
-      expect(ring.replace(/\S+$/, '')).toBe(rest.replace(/\S+$/, ''));
+      const hover = decls(find(FORCED, selector).body).find(([p]) => p === 'box-shadow')![1];
+      expect(hover.replace(/\S+$/, '')).toBe(rest.replace(/\S+$/, ''));
     }
   });
 });
