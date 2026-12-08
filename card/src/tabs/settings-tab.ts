@@ -375,6 +375,18 @@ export class ComfortBandSettingsTab extends LitElement {
         .toggle[aria-checked='true'] .knob {
           background: HighlightText;
         }
+        /* Hovered, a switch's cue is a filter, which barely showed in
+           forced colours (#96). There, off, its edge takes the selection
+           colour; on, a ring in that colour's text goes inside the fill, as
+           on the tab on show (#87). No filter, so the colours stay the
+           theme's. Only the ring changes: nothing moves. */
+        .toggle:hover:not([aria-disabled='true']) {
+          filter: none;
+          box-shadow: inset 0 0 0 2px Highlight;
+        }
+        .toggle[aria-checked='true']:hover:not([aria-disabled='true']) {
+          box-shadow: inset 0 0 0 2px HighlightText;
+        }
       }
       .info-value {
         /* A long name or ID wraps rather than squeezing the label out. */
