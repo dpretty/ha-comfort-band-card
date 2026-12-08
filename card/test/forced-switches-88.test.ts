@@ -91,6 +91,16 @@ describe('#88 the Settings switches in forced colours', () => {
         selector: ".toggle[aria-checked='true'] .knob",
         body: 'background: HighlightText;',
       },
+      {
+        at: FORCED,
+        selector: ".toggle:hover:not([aria-disabled='true'])",
+        body: 'filter: none; box-shadow: inset 0 0 0 2px Highlight;',
+      },
+      {
+        at: FORCED,
+        selector: ".toggle[aria-checked='true']:hover:not([aria-disabled='true'])",
+        body: 'box-shadow: inset 0 0 0 2px ButtonText;',
+      },
     ]);
   });
 
@@ -106,6 +116,8 @@ describe('#88 the Settings switches in forced colours', () => {
       ".toggle[aria-checked='true']",
       '.toggle .knob',
       ".toggle[aria-checked='true'] .knob",
+      ".toggle:hover:not([aria-disabled='true'])",
+      ".toggle[aria-checked='true']:hover:not([aria-disabled='true'])",
       '.choice',
     ]);
     expect(

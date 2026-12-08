@@ -375,6 +375,20 @@ export class ComfortBandSettingsTab extends LitElement {
         .toggle[aria-checked='true'] .knob {
           background: HighlightText;
         }
+        /* Hovered, a switch's cue is a filter, which barely showed in
+           forced colours (#96). There its edge takes the other state's
+           colour instead: off, the selection colour; on, the button text
+           colour. Not the selection colour's text: many themes make it the
+           page's colour, so at the edge it would only make the switch look
+           smaller. No filter, so the colours stay the theme's. Only the
+           2 px inset edge changes: nothing moves or changes size. */
+        .toggle:hover:not([aria-disabled='true']) {
+          filter: none;
+          box-shadow: inset 0 0 0 2px Highlight;
+        }
+        .toggle[aria-checked='true']:hover:not([aria-disabled='true']) {
+          box-shadow: inset 0 0 0 2px ButtonText;
+        }
       }
       .info-value {
         /* A long name or ID wraps rather than squeezing the label out. */
