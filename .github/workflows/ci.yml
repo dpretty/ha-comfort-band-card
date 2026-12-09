@@ -42,6 +42,10 @@ jobs:
           cache: npm
       - run: npm ci
       - run: npm test
+      # Again in two zones far from UTC (#129): Chatham, ahead, with a
+      # 45-minute offset, and Pago Pago, behind. Their dates and times aren't
+      # UTC's, so code that takes the one for the other fails a test there.
+      - run: npm run test:zones
 
   build:
     name: Vite build (dist must match committed)

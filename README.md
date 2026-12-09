@@ -85,6 +85,7 @@ elements:
 npm install
 npm run dev          # vite build --watch
 npm run test         # vitest (jsdom + Lit element fixtures)
+npm run test:zones   # the tests again in two zones far from UTC, as CI runs them
 npm run typecheck    # tsc --noEmit
 npm run lint         # eslint
 npm run build        # produces dist/comfort-band-card.js
