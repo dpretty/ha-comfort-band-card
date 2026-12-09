@@ -730,6 +730,50 @@ describe('comfort-band-history-chart readout (#34)', () => {
     );
   });
 
+  // The pointer's day is the clock's, not the pointer's own (#126). With the
+  // clock stopped just after midnight, then at its last millisecond before,
+  // a "now" from anywhere else, more than a second early or late at all, puts
+  // a reading on the wrong day.
+  async function readoutTimesAt(at: Date): Promise<string[]> {
+    const { el, sub } = await chart(FULL);
+    pinNow();
+    vi.setSystemTime(at);
+    const now = Math.floor(at.getTime() / 1000);
+    internals(el)._plot = fakePlot(3);
+    sub.emit({
+      states: {
+        'sensor.gym_room_temperature': [
+          { s: '20.0', lu: now - 60 },
+          { s: '20.5', lu: now - 1 },
+        ],
+        'sensor.gym_effective_low': [{ s: '19.5', lu: now - 60 }],
+        'sensor.gym_effective_high': [{ s: '22.5', lu: now - 60 }],
+      },
+    });
+    await el.updateComplete;
+    const times: string[] = [];
+    for (const idx of [0, 1]) {
+      internals(el)._cursorIdx = idx;
+      await el.updateComplete;
+      times.push(readout(el).split(' · ')[0]);
+    }
+    return times;
+  }
+
+  it('gives yesterday’s weekday just after midnight, by the clock', async () => {
+    // Friday 20 November 2026, a second after midnight: a minute back was
+    // Thursday, a second back is today.
+    expect(await readoutTimesAt(new Date(2026, 10, 20, 0, 0, 1))).toEqual(['Thu 23:59', '00:00']);
+  });
+
+  it('gives today’s time alone just before midnight, by the clock', async () => {
+    // Its last millisecond: a minute back and a second back are both today.
+    expect(await readoutTimesAt(new Date(2026, 10, 20, 23, 59, 59, 999))).toEqual([
+      '23:58',
+      '23:59',
+    ]);
+  });
+
   it('leaves out a series hidden in the legend', async () => {
     const { el } = await withHistory();
     const toggle = Array.from(root(el).querySelectorAll<HTMLElement>('.legend .toggle')).find((t) =>
