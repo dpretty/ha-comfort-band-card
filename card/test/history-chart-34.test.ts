@@ -731,10 +731,10 @@ describe('comfort-band-history-chart readout (#34)', () => {
   });
 
   // The pointer's day is the clock's, not the pointer's own (#126). With the
-  // clock stopped just after midnight, then at its last millisecond before,
-  // a "now" from anywhere else, more than a second early or late at all, puts
-  // a reading on the wrong day. `pointedAt`: the clock when the pointer comes,
-  // if the chart was drawn earlier.
+  // clock stopped a second after one midnight, at the last millisecond before
+  // the next, and at that midnight itself, a "now" from anywhere else, or a
+  // millisecond early or late, puts a reading on the wrong day. `pointedAt`:
+  // the clock when the pointer comes, if the chart was drawn earlier.
   async function readoutTimesAt(at: Date, pointedAt = at): Promise<string[]> {
     const { el, sub } = await chart(FULL);
     pinNow();
@@ -777,13 +777,11 @@ describe('comfort-band-history-chart readout (#34)', () => {
   });
 
   it('gives the day when pointed at, not when drawn', async () => {
-    // Drawn at Friday's last millisecond, pointed at after midnight: the
-    // chart's own last time would still say Friday.
+    // Drawn at Friday's last millisecond, pointed at on Saturday's first: the
+    // readings are Friday's, so they take its weekday. A "now" from when the
+    // chart was drawn would still count them as today's, with no weekday.
     expect(
-      await readoutTimesAt(
-        new Date(2026, 10, 20, 23, 59, 59, 999),
-        new Date(2026, 10, 21, 0, 0, 30),
-      ),
+      await readoutTimesAt(new Date(2026, 10, 20, 23, 59, 59, 999), new Date(2026, 10, 21)),
     ).toEqual(['Fri 23:58', 'Fri 23:59']);
   });
 
