@@ -733,8 +733,9 @@ describe('comfort-band-history-chart readout (#34)', () => {
   // The pointer's day is the clock's, not the pointer's own (#126). With the
   // clock stopped just after midnight, then at its last millisecond before,
   // a "now" from anywhere else, more than a second early or late at all, puts
-  // a reading on the wrong day.
-  async function readoutTimesAt(at: Date): Promise<string[]> {
+  // a reading on the wrong day. `pointedAt`: the clock when the pointer comes,
+  // if the chart was drawn earlier.
+  async function readoutTimesAt(at: Date, pointedAt = at): Promise<string[]> {
     const { el, sub } = await chart(FULL);
     pinNow();
     vi.setSystemTime(at);
@@ -751,6 +752,7 @@ describe('comfort-band-history-chart readout (#34)', () => {
       },
     });
     await el.updateComplete;
+    vi.setSystemTime(pointedAt);
     const times: string[] = [];
     for (const idx of [0, 1]) {
       internals(el)._cursorIdx = idx;
@@ -772,6 +774,17 @@ describe('comfort-band-history-chart readout (#34)', () => {
       '23:58',
       '23:59',
     ]);
+  });
+
+  it('gives the day when pointed at, not when drawn', async () => {
+    // Drawn at Friday's last millisecond, pointed at after midnight: the
+    // chart's own last time would still say Friday.
+    expect(
+      await readoutTimesAt(
+        new Date(2026, 10, 20, 23, 59, 59, 999),
+        new Date(2026, 10, 21, 0, 0, 30),
+      ),
+    ).toEqual(['Fri 23:58', 'Fri 23:59']);
   });
 
   it('leaves out a series hidden in the legend', async () => {
