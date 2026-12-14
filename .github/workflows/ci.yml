@@ -40,12 +40,22 @@ jobs:
         with:
           node-version: "20"
           cache: npm
-      - run: npm ci
+      - id: install
+        run: npm ci
       - run: npm test
-      # Again in two zones far from UTC (#129): Chatham, ahead, with a
-      # 45-minute offset, and Pago Pago, behind. Their dates and times aren't
-      # UTC's, so code that takes the one for the other fails a test there.
-      - run: npm run test:zones
+      # Again in two zones far from UTC (#129). There the browser's local dates
+      # and times are often not UTC's, so a test of code that takes the one for
+      # the other can fail. Each runs even if an earlier run failed.
+      - name: npm test in Pacific/Chatham (UTC+12:45, +13:45 in its summer)
+        if: ${{ !cancelled() && steps.install.outcome == 'success' }}
+        run: npm test
+        env:
+          TZ: Pacific/Chatham
+      - name: npm test in Pacific/Pago_Pago (UTC-11)
+        if: ${{ !cancelled() && steps.install.outcome == 'success' }}
+        run: npm test
+        env:
+          TZ: Pacific/Pago_Pago
 
   build:
     name: Vite build (dist must match committed)

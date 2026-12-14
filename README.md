@@ -85,13 +85,14 @@ elements:
 npm install
 npm run dev          # vite build --watch
 npm run test         # vitest (jsdom + Lit element fixtures)
-npm run test:zones   # the tests again in two zones far from UTC, as CI runs them
 npm run typecheck    # tsc --noEmit
 npm run lint         # eslint
 npm run build        # produces dist/comfort-band-card.js
 ```
 
 Stack: TypeScript + Lit 3 + Vite (lib mode, single-file ESM bundle) + Vitest + jsdom.
+
+CI runs the tests three times: in UTC, its runners' zone, then with `TZ=Pacific/Chatham` and with `TZ=Pacific/Pago_Pago`, zones far ahead of and behind UTC. Put the same `TZ=…` before `npm run test` to run them in those zones.
 
 The committed `dist/comfort-band-card.js` is the canonical bundle — HACS plugin install reads it directly. CI verifies it matches `npm run build` output, so any source change without a rebuild fails.
 

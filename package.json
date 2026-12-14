@@ -8,7 +8,6 @@
     "build": "vite build",
     "dev": "vite build --watch",
     "test": "vitest run --passWithNoTests",
-    "test:zones": "TZ=Pacific/Chatham vitest run --passWithNoTests && TZ=Pacific/Pago_Pago vitest run --passWithNoTests",
     "test:watch": "vitest",
     "lint": "eslint card",
     "lint:fix": "eslint card --fix",
