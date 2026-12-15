@@ -5,7 +5,7 @@ import type { HomeAssistant, HassConnection } from '../src/types.js';
 import { captureSubscription, mount, pinNow, teardown } from './_fixture.js';
 import { plots } from './_uplot.js';
 
-// Another room picked with History open (#141). The chart's host
+// Another room with History open (#141). The chart's host
 // collapses under the loading message, and a plot left in it still shows
 // below the message: the room before's chart under the new room's name.
 // A range picked in the same room keeps its chart while it loads (#34).
@@ -224,7 +224,7 @@ describe('comfort-band-history-chart: another room, or other lines (#141)', () =
     });
   });
 
-  it('shows nothing of the room before’s chart for another room picked while a range loads', async () => {
+  it('shows nothing of the room before’s chart for another room while a range loads', async () => {
     const { el } = await drawn();
     await pickWeek(el);
     expect(readout(el)).toBe('Loading 7 days of history…');
