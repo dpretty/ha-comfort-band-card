@@ -21,6 +21,7 @@ type Plot = {
   setData: ReturnType<typeof vi.fn>;
   setSeries: ReturnType<typeof vi.fn>;
   setSize: ReturnType<typeof vi.fn>;
+  root: HTMLElement;
 };
 const plots = vi.hoisted(() => [] as Plot[]);
 
@@ -28,16 +29,20 @@ vi.mock('uplot', () => {
   class StandIn {
     static pxRatio = 1;
     series: unknown[];
-    destroy = vi.fn();
     setSize = vi.fn();
     setData = vi.fn();
     redraw = vi.fn();
     setSeries = vi.fn();
+    // As uPlot, its own element in the one it's given, gone when destroyed.
+    root = document.createElement('div');
+    destroy = vi.fn(() => this.root.remove());
     constructor(
       public opts: Opts,
       public data: unknown,
+      target: HTMLElement,
     ) {
       this.series = [{}, ...opts.series.slice(1)];
+      target.append(this.root);
       plots.push(this as unknown as Plot);
     }
   }
@@ -166,7 +171,7 @@ const readout = (el: ComfortBandHistoryChart) =>
 
 describe('comfort-band-history-chart after a theme change (#100)', () => {
   it('draws the plot again in the new theme’s colours, with the same data', async () => {
-    const { theme, tick } = await drawn();
+    const { el, theme, tick } = await drawn();
     expect(plots).toHaveLength(1);
     expect(colours(plots[0]!)).toEqual(IN(LIGHT));
     theme.now = DARK;
@@ -175,6 +180,8 @@ describe('comfort-band-history-chart after a theme change (#100)', () => {
     expect(plots[0]!.destroy).toHaveBeenCalledTimes(1);
     expect(colours(plots[1]!)).toEqual(IN(DARK));
     expect(plots[1]!.data).toBe(plots[0]!.data);
+    // The chart shows the new plot alone.
+    expect([...root(el).querySelector('.chart-host')!.children]).toEqual([plots[1]!.root]);
     // The new plot's colours are noted: the next hass keeps it.
     await tick();
     expect(plots).toHaveLength(2);
@@ -188,12 +195,37 @@ describe('comfort-band-history-chart after a theme change (#100)', () => {
     expect(plots).toHaveLength(2);
   });
 
-  it('keeps the plot it has when the colours are the same', async () => {
-    const { tick } = await drawn();
+  it('keeps the plot it has, and the point pointed at, when the colours are the same', async () => {
+    const { el, tick } = await drawn();
+    internals(el)._cursorIdx = 0;
+    await el.updateComplete;
+    const pointed = readout(el);
+    expect(pointed).not.toMatch(/^Now/);
     await tick();
     await tick();
     expect(plots).toHaveLength(1);
     expect(plots[0]!.destroy).not.toHaveBeenCalled();
+    expect(readout(el)).toBe(pointed);
+  });
+
+  it('draws the plot again in the new colours while another range loads', async () => {
+    const { el, theme, tick, emit } = await drawn();
+    root(el).querySelector<HTMLButtonElement>('.ranges button[aria-label="7 days"]')!.click();
+    await el.updateComplete;
+    await new Promise((r) => setTimeout(r, 0));
+    // The plot stays while the range loads.
+    expect(readout(el)).toBe('Loading 7 days of history…');
+    expect(plots).toHaveLength(1);
+    theme.now = DARK;
+    await tick();
+    expect(plots).toHaveLength(2);
+    expect(colours(plots[1]!)).toEqual(IN(DARK));
+    expect(readout(el)).toBe('Loading 7 days of history…');
+    // The range's history, in the same colours, goes to that plot.
+    emit('21.8');
+    await el.updateComplete;
+    expect(plots).toHaveLength(2);
+    expect(plots[1]!.setData).toHaveBeenCalledTimes(1);
   });
 
   it('gives the strip and its legend swatches the new theme’s colours', async () => {
@@ -286,14 +318,15 @@ describe('comfort-band-history-chart after a theme change (#100)', () => {
     onTestFinished(() => {
       vi.unstubAllGlobals();
     });
-    const { theme, tick } = await drawn();
+    const { el, theme, tick } = await drawn();
     theme.now = DARK;
     await tick();
     expect(plots).toHaveLength(2);
-    // One observer is left, on the chart, and a resize reaches the new plot.
+    // One observer is left, on the chart's host, and a resize reaches the
+    // new plot.
     const live = Watcher.all.filter((w) => w.connected);
     expect(live).toHaveLength(1);
-    expect(live[0]!.targets).toHaveLength(1);
+    expect(live[0]!.targets).toEqual([root(el).querySelector('.chart-host')]);
     live[0]!.callback([{ contentRect: { width: 500 } }]);
     expect(plots[1]!.setSize).toHaveBeenCalledWith({ width: 500, height: 260 });
     expect(plots[0]!.setSize).not.toHaveBeenCalledWith({ width: 500, height: 260 });

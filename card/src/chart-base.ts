@@ -207,8 +207,9 @@ export abstract class ComfortBandChartBase extends LitElement {
    * NOT parse `var(--*)` references — passing `'var(--secondary-text-color)'`
    * straight to uPlot leaves canvas text/lines at uPlot's default (~black),
    * invisible on HA's dark theme. A canvas keeps the colours it was given,
-   * so the history chart reads them again at each new `hass` and each
-   * history update, and draws its plot again if they've changed (#100).
+   * so the history chart reads them again at each history update, and at
+   * each new `hass` while a plot is drawn, and draws its plot again if
+   * they've changed (#100).
    */
   protected _resolveColor(varName: string, fallback: string): string {
     return getComputedStyle(this).getPropertyValue(varName).trim() || fallback;
