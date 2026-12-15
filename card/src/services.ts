@@ -9,6 +9,19 @@ import type { HomeAssistant, ProfileSchedule, Transition, UnsubscribeFunc } from
 
 const DOMAIN = 'comfort_band';
 
+/**
+ * Why HA refused something, in its own words, or `otherwise` when it gives
+ * none. Its library refuses with a plain `{ code, message }`, not an `Error`.
+ * For a lost connection, those are one level down, in `error`.
+ */
+export function refusalReason(err: unknown, otherwise: string): string {
+  const refusal = err as { message?: unknown; error?: { message?: unknown } } | null | undefined;
+  for (const message of [refusal?.message, refusal?.error?.message]) {
+    if (typeof message === 'string' && message) return message;
+  }
+  return otherwise;
+}
+
 export function subscribeSchedule(
   hass: HomeAssistant,
   args: { zone: string; profile: string },

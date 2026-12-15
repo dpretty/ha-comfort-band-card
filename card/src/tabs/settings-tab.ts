@@ -21,6 +21,7 @@
 import { LitElement, html, css, nothing, type TemplateResult } from 'lit';
 import { customElement, property, state } from 'lit/decorators.js';
 import { readHumiditySensor, type ZoneEntities } from '../helpers.js';
+import { refusalReason } from '../services.js';
 import type { HassEntity, HomeAssistant } from '../types.js';
 import { tokens } from '../styles.js';
 import { readPeak, readReadiness, readRoomSource, type StatusRow } from '../diagnostics.js';
@@ -232,13 +233,6 @@ export function stepDecimals(step: number): number {
  *  elsewhere off the step's grid (0.25 on a 0.1 step), up to 3. */
 function valueDecimals(value: number, step: number): number {
   return Math.max(stepDecimals(step), stepDecimals(Number(value.toFixed(3))));
-}
-
-/** HA's error text: the frontend rejects with `{code, message}`, not an Error. */
-function errorText(err: unknown): string {
-  const message =
-    typeof err === 'object' && err !== null ? (err as { message?: unknown }).message : undefined;
-  return typeof message === 'string' && message ? message : 'That setting couldn’t be changed.';
 }
 
 function attrNumber(value: unknown): number | null {
@@ -625,7 +619,10 @@ export class ComfortBandSettingsTab extends LitElement {
           else this._settle(entityId);
         },
         (err: unknown) => {
-          this._error = { entityId, message: errorText(err) };
+          this._error = {
+            entityId,
+            message: refusalReason(err, 'That setting couldn’t be changed.'),
+          };
           if (current()) this._drop(entityId);
         },
       );

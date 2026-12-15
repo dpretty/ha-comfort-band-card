@@ -54,6 +54,7 @@ import {
   type HistoryResponse,
 } from './history-data.js';
 import { ComfortBandChartBase, SUBSCRIBE_PENDING } from './chart-base.js';
+import { refusalReason } from './services.js';
 
 interface ActionInterval {
   start: number; // unix seconds
@@ -414,7 +415,7 @@ export class ComfortBandHistoryChart extends ComfortBandChartBase {
       // to change an entity prop (or reconnect the element) to trigger
       // a retry — both paths in `updated()` handle that without
       // depending on `_unsubscribe` being null.
-      this._error = err instanceof Error ? err.message : 'Failed to load history.';
+      this._error = refusalReason(err, 'Failed to load history.');
       this._loading = false;
       this._data = null;
       this._destroyPlot();
