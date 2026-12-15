@@ -575,8 +575,8 @@ export class ComfortBandHistoryChart extends ComfortBandChartBase {
     const colours = this._colours();
     const opts = this._buildOpts(this._host.clientWidth || 400, colours);
 
-    // A plot drawn in other colours (the theme changed, #100) is drawn
-    // again rather than given the new data.
+    // A plot drawn in other colours (the theme changed, #100) is replaced
+    // by one in the new colours, with the new data.
     if (this._plot && coloursKey(colours) === this._plotColours) {
       this._plot.setSize({ width: opts.width, height: opts.height });
       this._plot.setData(data);

@@ -1,4 +1,4 @@
-import { afterEach, describe, it, expect, vi } from 'vitest';
+import { afterEach, describe, it, expect, onTestFinished, vi } from 'vitest';
 import '../src/history-chart.js';
 import { mixColor } from '../src/history-chart.js';
 import type { ComfortBandHistoryChart } from '../src/history-chart.js';
@@ -20,6 +20,7 @@ type Plot = {
   destroy: ReturnType<typeof vi.fn>;
   setData: ReturnType<typeof vi.fn>;
   setSeries: ReturnType<typeof vi.fn>;
+  setSize: ReturnType<typeof vi.fn>;
 };
 const plots = vi.hoisted(() => [] as Plot[]);
 
@@ -174,6 +175,10 @@ describe('comfort-band-history-chart after a theme change (#100)', () => {
     expect(plots[0]!.destroy).toHaveBeenCalledTimes(1);
     expect(colours(plots[1]!)).toEqual(IN(DARK));
     expect(plots[1]!.data).toBe(plots[0]!.data);
+    // The new plot's colours are noted: the next hass keeps it.
+    await tick();
+    expect(plots).toHaveLength(2);
+    expect(plots[1]!.destroy).not.toHaveBeenCalled();
   });
 
   it.each(Object.keys(LIGHT))('draws it again when %s alone changes', async (name) => {
@@ -211,13 +216,17 @@ describe('comfort-band-history-chart after a theme change (#100)', () => {
 
   it('draws the plot again in the new colours when history comes first', async () => {
     const { el, theme, emit } = await drawn();
+    internals(el)._cursorIdx = 0;
+    await el.updateComplete;
     theme.now = DARK;
     emit('21.8');
     await el.updateComplete;
     expect(plots).toHaveLength(2);
     expect(plots[0]!.setData).not.toHaveBeenCalled();
+    expect(plots[0]!.destroy).toHaveBeenCalledTimes(1);
     expect(colours(plots[1]!)).toEqual(IN(DARK));
-    expect(readout(el)).toContain('Room 21.8°');
+    // The new plot points at no point: now's values, the new ones.
+    expect(readout(el)).toMatch(/^Now · Room 21.8°/);
   });
 
   it('reads the theme again only with a new hass or new history, not as the pointer moves', async () => {
@@ -255,6 +264,74 @@ describe('comfort-band-history-chart after a theme change (#100)', () => {
       Apparent: true,
       Humidity: false,
     });
+  });
+
+  it('keeps following the chart’s width with the plot drawn again', async () => {
+    class Watcher {
+      static all: Watcher[] = [];
+      targets: Element[] = [];
+      connected = true;
+      constructor(public callback: (entries: Array<{ contentRect: { width: number } }>) => void) {
+        Watcher.all.push(this);
+      }
+      observe(target: Element) {
+        this.targets.push(target);
+      }
+      unobserve() {}
+      disconnect() {
+        this.connected = false;
+      }
+    }
+    vi.stubGlobal('ResizeObserver', Watcher);
+    onTestFinished(() => {
+      vi.unstubAllGlobals();
+    });
+    const { theme, tick } = await drawn();
+    theme.now = DARK;
+    await tick();
+    expect(plots).toHaveLength(2);
+    // One observer is left, on the chart, and a resize reaches the new plot.
+    const live = Watcher.all.filter((w) => w.connected);
+    expect(live).toHaveLength(1);
+    expect(live[0]!.targets).toHaveLength(1);
+    live[0]!.callback([{ contentRect: { width: 500 } }]);
+    expect(plots[1]!.setSize).toHaveBeenCalledWith({ width: 500, height: 260 });
+    expect(plots[0]!.setSize).not.toHaveBeenCalledWith({ width: 500, height: 260 });
+  });
+
+  // Another room with other lines (no feels-like or humidity): the plot
+  // goes, and none is made from the old room's data, whose arrays don't
+  // fit the new lines, until the new room's history comes.
+  async function anotherRoom(together: boolean) {
+    const { el, theme, emit, tick } = await drawn();
+    theme.now = DARK;
+    if (together) {
+      el.hass = { ...el.hass! };
+    }
+    el.apparentEntity = '';
+    el.humidityEntity = '';
+    await el.updateComplete;
+    if (!together) await tick();
+    await new Promise((r) => setTimeout(r, 0));
+    expect(plots).toHaveLength(1);
+    expect(plots[0]!.destroy).toHaveBeenCalledTimes(1);
+    emit('21.5');
+    await el.updateComplete;
+    expect(plots).toHaveLength(2);
+    for (const p of plots) expect((p.data as unknown[]).length).toBe(p.opts.series.length);
+    expect(colours(plots[1]!).lines).toEqual({
+      Room: DARK['--primary-color'],
+      'Low band': DARK['--cb-action-heating'],
+      'High band': DARK['--cb-action-cooling'],
+    });
+  }
+
+  it('makes no plot for another room’s lines from the old data, the theme changing as it loads', async () => {
+    await anotherRoom(false);
+  });
+
+  it('makes no plot for another room’s lines from the old data, the theme changing with it', async () => {
+    await anotherRoom(true);
   });
 
   it('gives now’s values, the new plot pointing at no point', async () => {
