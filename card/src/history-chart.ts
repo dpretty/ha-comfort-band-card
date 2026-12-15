@@ -93,11 +93,6 @@ export const RANGES = [
 const STRIP = 6;
 const STRIP_GAP = 3;
 
-/** Count of always-present series: room, low, high. Named so
- *  `expectedSeriesCount` reads intentionally; if a future series is
- *  promoted to always-present, the count update is one place. */
-const BASE_SERIES_COUNT = 3;
-
 @customElement('comfort-band-history-chart')
 export class ComfortBandHistoryChart extends ComfortBandChartBase {
   @property({ attribute: false }) public hass?: HomeAssistant;
@@ -133,8 +128,7 @@ export class ComfortBandHistoryChart extends ComfortBandChartBase {
   @state() private _hours: number = HOURS_TO_SHOW;
   /** A range picked while a chart is drawn: it stays until the new
    *  range's history arrives, the readout saying it's loading. Not for a
-   *  change of entities (another room): that shows the loading message,
-   *  as on main. */
+   *  change of entities: that shows the loading message. */
   @state() private _switching = false;
   /** The data point the pointer (or a tap) is on, from uPlot's cursor;
    *  null for none, when the readout gives the latest. */
@@ -155,8 +149,9 @@ export class ComfortBandHistoryChart extends ComfortBandChartBase {
    *  be focused on a subset of lines without losing the rest of the
    *  context (band edges + the action strip stay visible by default).
    *
-   *  In-session only — re-mounting the chart (zone switch, dialog
-   *  close-and-reopen, HA restart) returns all series to visible.
+   *  In-session only — re-mounting the chart (dialog close-and-reopen,
+   *  HA restart) returns all series to visible. A zone switch keeps
+   *  them hidden.
    *  Persistence is a v0.8.x+ follow-up if it proves useful.
    *
    *  Lit dirty-checks by reference, so toggling reassigns to a fresh
@@ -283,18 +278,18 @@ export class ComfortBandHistoryChart extends ComfortBandChartBase {
     // wiring or the range (#34) changes — every `hass` tick fires
     // `updated()` but the open subscription already streams live data, so
     // re-subscribing would just churn the stream.
-    if (
+    const entities =
       changed.has('roomEntity') ||
       changed.has('lowEntity') ||
       changed.has('highEntity') ||
       changed.has('actionEntity') ||
       changed.has('apparentEntity') ||
-      changed.has('humidityEntity') ||
-      (changed as Map<PropertyKey, unknown>).has('_hours')
-    ) {
-      // Only a range pick keeps the chart drawn while loading: a change of
-      // entities after one, before it loaded, is another room's (#34 review).
-      if (!(changed as Map<PropertyKey, unknown>).has('_hours')) this._switching = false;
+      changed.has('humidityEntity');
+    if (entities || (changed as Map<PropertyKey, unknown>).has('_hours')) {
+      // Only a range pick alone keeps the chart drawn while it loads. Any
+      // change of entities, with a range pick or after one, shows the
+      // loading message (#34 review, #141).
+      if (entities) this._switching = false;
       void this._subscribe();
     }
     // A theme change comes with a new `hass` (#100). The plot was drawn in
@@ -361,27 +356,19 @@ export class ComfortBandHistoryChart extends ComfortBandChartBase {
     // unsub once the WS subscribe resolves.
     this._unsubscribe = SUBSCRIBE_PENDING;
 
-    // If the plot was built for a different series count (e.g. the
-    // parent toggled `apparentEntity` or `humidityEntity` while the
-    // chart was mounted — happens on zone switch), the existing uPlot
-    // instance can't accept the new data: `setData` requires the
-    // data-array count to match the configured series count exactly,
-    // or it silently mis-aligns / throws. Tear down so the next
-    // `_renderPlot` takes the construction branch and rebuilds the
-    // config from scratch. `+1` accounts for uPlot's mandatory x-axis
-    // pseudo-series at index 0.
-    const expectedSeriesCount =
-      BASE_SERIES_COUNT + (this._hasApparent ? 1 : 0) + (this._hasHumidity ? 1 : 0);
-    if (this._plot && this._plot.series.length !== 1 + expectedSeriesCount) {
-      this._destroyPlot();
-    }
-
     const gen = ++this._fetchGen;
     // Another range picked with a chart drawn: it stays until the new
-    // history arrives. With none to keep (the first load, an error, no
-    // history, or back on the page), the loading message.
+    // history arrives, and takes it. No entity has changed since the plot
+    // was made, so the new history is for the lines it has, which is all
+    // a plot can take. With none to keep (the first load, an error, no
+    // history, or back on the page), or once an entity changes, the
+    // loading message, and the plot goes: the host collapses under the
+    // message, and a plot left in it would show below it (#141).
     if (!this._plot) this._switching = false;
-    if (!this._switching) this._loading = true;
+    if (!this._switching) {
+      this._destroyPlot();
+      this._loading = true;
+    }
     this._error = null;
     this._empty = false;
 
@@ -757,9 +744,8 @@ export class ComfortBandHistoryChart extends ComfortBandChartBase {
     if (!this.hass || !this.roomEntity) {
       return html`<div class="status">No room temperature sensor for this zone.</div>`;
     }
-    // Collapse the canvas host while a status message is showing, so the
-    // message sits under the range buttons and the readout's (empty) two
-    // lines, not under a blank CHART_HEIGHT gap.
+    // Collapse the canvas host while a status message is showing, so
+    // there's no blank CHART_HEIGHT gap under the message.
     const idle = this._loading || this._error !== null || this._empty;
     // Reflect what's actually plotted so screen-reader users get the
     // same disclosure sighted users get from the legend.

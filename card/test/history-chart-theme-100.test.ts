@@ -4,50 +4,15 @@ import { mixColor } from '../src/history-chart.js';
 import type { ComfortBandHistoryChart } from '../src/history-chart.js';
 import type { HomeAssistant, HassConnection } from '../src/types.js';
 import { captureSubscription, mount, pinNow, teardown } from './_fixture.js';
+import { plots, type Plot } from './_uplot.js';
 
 // A theme change with the History chart open (#100). The chart draws on a
 // canvas, which keeps the colours it was given, so the chart must draw its
 // plot again in the new theme's. uPlot can't draw here (no canvas), so a
-// stand-in records each plot made: its options, its data, and its calls.
+// stand-in (`_uplot.ts`) records each plot made: its options, its data,
+// and its calls.
 
-type Opts = {
-  series: Array<{ label?: string; stroke?: string; show?: boolean }>;
-  axes: Array<{ stroke?: string; grid?: { stroke?: string; show?: boolean } }>;
-};
-type Plot = {
-  opts: Opts;
-  data: unknown;
-  destroy: ReturnType<typeof vi.fn>;
-  setData: ReturnType<typeof vi.fn>;
-  setSeries: ReturnType<typeof vi.fn>;
-  setSize: ReturnType<typeof vi.fn>;
-  root: HTMLElement;
-};
-const plots = vi.hoisted(() => [] as Plot[]);
-
-vi.mock('uplot', () => {
-  class StandIn {
-    static pxRatio = 1;
-    series: unknown[];
-    setSize = vi.fn();
-    setData = vi.fn();
-    redraw = vi.fn();
-    setSeries = vi.fn();
-    // As uPlot, its own element in the one it's given, gone when destroyed.
-    root = document.createElement('div');
-    destroy = vi.fn(() => this.root.remove());
-    constructor(
-      public opts: Opts,
-      public data: unknown,
-      target: HTMLElement,
-    ) {
-      this.series = [{}, ...opts.series.slice(1)];
-      target.append(this.root);
-      plots.push(this as unknown as Plot);
-    }
-  }
-  return { default: StandIn };
-});
+vi.mock('uplot', async () => ({ default: (await import('./_uplot.js')).StandIn }));
 
 afterEach(() => {
   teardown();
