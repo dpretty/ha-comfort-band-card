@@ -343,6 +343,11 @@ export class ComfortBandHistoryChart extends ComfortBandChartBase {
 
   private async _subscribe(): Promise<void> {
     if (!this.hass || !this.roomEntity) return;
+    // Off the page, Lit still runs an update: one waiting as the chart left,
+    // or one for a `hass` given since. HA can do either as it hides a card
+    // (#144). Nothing would close a subscription opened now. Back on the
+    // page, the update `connectedCallback` asks for subscribes.
+    if (!this.isConnected) return;
 
     // Tear down any existing subscription before opening a new one
     // (entity-wiring-change path). The base class handles teardown on
