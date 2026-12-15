@@ -7777,7 +7777,7 @@ let lt = class extends Tn {
     const e = Ep + (this._hasApparent ? 1 : 0) + (this._hasHumidity ? 1 : 0);
     this._plot && this._plot.series.length !== 1 + e && this._destroyPlot();
     const t = ++this._fetchGen;
-    this._plot || (this._switching = !1), this._switching || (this._loading = !0), this._error = null, this._empty = !1;
+    this._plot || (this._switching = !1), this._switching || (this._destroyPlot(), this._loading = !0), this._error = null, this._empty = !1;
     const n = [
       this.roomEntity,
       this.lowEntity,
@@ -10075,7 +10075,7 @@ Ni = hs([
   preview: !1
 });
 console.info(
-  "%c COMFORT-BAND-CARD %c v0.22.23 ",
+  "%c COMFORT-BAND-CARD %c v0.22.24 ",
   "color:white;background:#2196F3;padding:2px 4px;border-radius:3px",
   "color:#000;background:#fff;padding:2px 4px;border-radius:3px"
 );

@@ -379,9 +379,14 @@ export class ComfortBandHistoryChart extends ComfortBandChartBase {
     const gen = ++this._fetchGen;
     // Another range picked with a chart drawn: it stays until the new
     // history arrives. With none to keep (the first load, an error, no
-    // history, or back on the page), the loading message.
+    // history, or back on the page), or for another room, the loading
+    // message, and the plot it had goes: the host collapses under the
+    // message, and a plot left in it would show over it (#141).
     if (!this._plot) this._switching = false;
-    if (!this._switching) this._loading = true;
+    if (!this._switching) {
+      this._destroyPlot();
+      this._loading = true;
+    }
     this._error = null;
     this._empty = false;
 
