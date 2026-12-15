@@ -180,6 +180,16 @@ describe('comfort-band-history-chart: another room with the same lines (#141)', 
     expect(host(el).children).toHaveLength(0);
   });
 
+  // A range pick and another room in the same update: another room's.
+  it('shows nothing of the room before’s chart for another room and a range picked together', async () => {
+    const { el } = await drawn();
+    root(el).querySelector<HTMLButtonElement>('.ranges button[aria-label="7 days"]')!.click();
+    await moveTo(el, STUDY);
+    expect(status(el)).toBe('Loading 7 days of history…');
+    expect(plots[0]!.destroy).toHaveBeenCalledTimes(1);
+    expect(host(el).children).toHaveLength(0);
+  });
+
   // As #34 chose: the chart stays, and the readout says it's loading.
   it('keeps the chart while another range loads in the same room', async () => {
     const { el, sub, now } = await drawn();

@@ -93,11 +93,6 @@ export const RANGES = [
 const STRIP = 6;
 const STRIP_GAP = 3;
 
-/** Count of always-present series: room, low, high. Named so
- *  `expectedSeriesCount` reads intentionally; if a future series is
- *  promoted to always-present, the count update is one place. */
-const BASE_SERIES_COUNT = 3;
-
 @customElement('comfort-band-history-chart')
 export class ComfortBandHistoryChart extends ComfortBandChartBase {
   @property({ attribute: false }) public hass?: HomeAssistant;
@@ -283,18 +278,18 @@ export class ComfortBandHistoryChart extends ComfortBandChartBase {
     // wiring or the range (#34) changes — every `hass` tick fires
     // `updated()` but the open subscription already streams live data, so
     // re-subscribing would just churn the stream.
-    if (
+    const entities =
       changed.has('roomEntity') ||
       changed.has('lowEntity') ||
       changed.has('highEntity') ||
       changed.has('actionEntity') ||
       changed.has('apparentEntity') ||
-      changed.has('humidityEntity') ||
-      (changed as Map<PropertyKey, unknown>).has('_hours')
-    ) {
-      // Only a range pick keeps the chart drawn while loading: a change of
-      // entities after one, before it loaded, is another room's (#34 review).
-      if (!(changed as Map<PropertyKey, unknown>).has('_hours')) this._switching = false;
+      changed.has('humidityEntity');
+    if (entities || (changed as Map<PropertyKey, unknown>).has('_hours')) {
+      // Only a range picked in the same room keeps the chart drawn while
+      // it loads: a change of entities, with a range pick or after one,
+      // is another room's (#34 review, #141).
+      if (entities) this._switching = false;
       void this._subscribe();
     }
     // A theme change comes with a new `hass` (#100). The plot was drawn in
@@ -361,27 +356,15 @@ export class ComfortBandHistoryChart extends ComfortBandChartBase {
     // unsub once the WS subscribe resolves.
     this._unsubscribe = SUBSCRIBE_PENDING;
 
-    // If the plot was built for a different series count (e.g. the
-    // parent toggled `apparentEntity` or `humidityEntity` while the
-    // chart was mounted — happens on zone switch), the existing uPlot
-    // instance can't accept the new data: `setData` requires the
-    // data-array count to match the configured series count exactly,
-    // or it silently mis-aligns / throws. Tear down so the next
-    // `_renderPlot` takes the construction branch and rebuilds the
-    // config from scratch. `+1` accounts for uPlot's mandatory x-axis
-    // pseudo-series at index 0.
-    const expectedSeriesCount =
-      BASE_SERIES_COUNT + (this._hasApparent ? 1 : 0) + (this._hasHumidity ? 1 : 0);
-    if (this._plot && this._plot.series.length !== 1 + expectedSeriesCount) {
-      this._destroyPlot();
-    }
-
     const gen = ++this._fetchGen;
-    // Another range picked with a chart drawn: it stays until the new
-    // history arrives. With none to keep (the first load, an error, no
-    // history, or back on the page), or for another room, the loading
-    // message, and the plot it had goes: the host collapses under the
-    // message, and a plot left in it would show over it (#141).
+    // Another range picked in the same room with a chart drawn: it stays
+    // until the new history arrives, and takes it (the room's entities,
+    // and so its lines, are the ones the plot was made for). With none to
+    // keep (the first load, an error, no history, or back on the page),
+    // or for another room, the loading message, and the plot goes: the
+    // host collapses under the message, and a plot left in it would show
+    // over it (#141). Another room's lines may differ too, and a plot
+    // takes data only for the lines it was made with.
     if (!this._plot) this._switching = false;
     if (!this._switching) {
       this._destroyPlot();

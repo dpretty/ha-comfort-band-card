@@ -7716,7 +7716,7 @@ const er = (e) => [e.heat, e.cool, e.room, e.secondaryText, e.grid, e.primaryTex
   { hours: 6, label: "6 h", words: "6 hours" },
   { hours: 24, label: "24 h", words: "24 hours" },
   { hours: 168, label: "7 d", words: "7 days" }
-], tr = 6, nr = 3, Ep = 3;
+], tr = 6, nr = 3;
 let lt = class extends Tn {
   constructor() {
     super(...arguments), this.roomEntity = "", this.lowEntity = "", this.highEntity = "", this.actionEntity = "", this.apparentEntity = "", this.humidityEntity = "", this._intervals = [], this._data = null, this._stripColors = { heating: "", cooling: "" }, this._plotColours = null, this._hours = wp, this._switching = !1, this._cursorIdx = null, this._hiddenLabels = /* @__PURE__ */ new Set();
@@ -7738,9 +7738,10 @@ let lt = class extends Tn {
       this._subscribe();
       return;
     }
-    if ((e.has("roomEntity") || e.has("lowEntity") || e.has("highEntity") || e.has("actionEntity") || e.has("apparentEntity") || e.has("humidityEntity") || e.has("_hours")) && (e.has("_hours") || (this._switching = !1), this._subscribe()), e.has("hass") && this._plot && this._data && this._host) {
-      const t = this._colours();
-      er(t) !== this._plotColours && (this._newPlot(this._buildOpts(this._host.clientWidth || 400, t), this._data, t), this.requestUpdate());
+    const t = e.has("roomEntity") || e.has("lowEntity") || e.has("highEntity") || e.has("actionEntity") || e.has("apparentEntity") || e.has("humidityEntity");
+    if ((t || e.has("_hours")) && (t && (this._switching = !1), this._subscribe()), e.has("hass") && this._plot && this._data && this._host) {
+      const n = this._colours();
+      er(n) !== this._plotColours && (this._newPlot(this._buildOpts(this._host.clientWidth || 400, n), this._data, n), this.requestUpdate());
     }
   }
   /** A plot in place of any drawn, from `opts` built in `colours`, with
@@ -7774,31 +7775,29 @@ let lt = class extends Tn {
   async _subscribe() {
     if (!this.hass || !this.roomEntity) return;
     this._unsubscribe && this._unsubscribe !== Rl && this._unsubscribe(), this._unsubscribe = Rl;
-    const e = Ep + (this._hasApparent ? 1 : 0) + (this._hasHumidity ? 1 : 0);
-    this._plot && this._plot.series.length !== 1 + e && this._destroyPlot();
-    const t = ++this._fetchGen;
+    const e = ++this._fetchGen;
     this._plot || (this._switching = !1), this._switching || (this._destroyPlot(), this._loading = !0), this._error = null, this._empty = !1;
-    const n = [
+    const t = [
       this.roomEntity,
       this.lowEntity,
       this.highEntity,
       this.actionEntity,
       this.apparentEntity,
       this.humidityEntity
-    ].filter((i) => !!i);
+    ].filter((n) => !!n);
     this._cursorIdx = null;
     try {
-      const i = await yp(this.hass, n, this._hours, (o) => {
-        t === this._fetchGen && (this._renderPlot(o), this._loading = !1, this._switching = !1);
+      const n = await yp(this.hass, t, this._hours, (i) => {
+        e === this._fetchGen && (this._renderPlot(i), this._loading = !1, this._switching = !1);
       });
-      if (t !== this._fetchGen) {
-        i();
+      if (e !== this._fetchGen) {
+        n();
         return;
       }
-      this._unsubscribe = i;
-    } catch (i) {
-      if (t !== this._fetchGen) return;
-      this._error = i instanceof Error ? i.message : "Failed to load history.", this._loading = !1, this._data = null, this._destroyPlot();
+      this._unsubscribe = n;
+    } catch (n) {
+      if (e !== this._fetchGen) return;
+      this._error = n instanceof Error ? n.message : "Failed to load history.", this._loading = !1, this._data = null, this._destroyPlot();
     }
   }
   /** Map a legend label to its uPlot series index. Returns -1 when the
@@ -7944,7 +7943,7 @@ let lt = class extends Tn {
         ticks: { show: !1 },
         gap: nr * 2 + tr + 2,
         size: 50 + nr * 2 + tr,
-        values: (p, b) => zp(b, (p.scales.x.max ?? 0) - (p.scales.x.min ?? 0), this.hass)
+        values: (p, b) => Np(b, (p.scales.x.max ?? 0) - (p.scales.x.min ?? 0), this.hass)
       },
       // The temperature axis's numbers as uPlot writes them, to whatever
       // step it takes (#34 review: a unit after them, rounded, got steps
@@ -7982,7 +7981,7 @@ let lt = class extends Tn {
           (p) => {
             const b = p.ctx;
             if (!b) return;
-            const y = Be.pxRatio || 1, T = Math.round(p.bbox.top + p.bbox.height + nr * y), z = Math.round(tr * y), F = Np(
+            const y = Be.pxRatio || 1, T = Math.round(p.bbox.top + p.bbox.height + nr * y), z = Math.round(tr * y), F = Pp(
               this._intervals,
               (H) => p.valToPos(H, "x", !0),
               p.bbox.left,
@@ -8053,14 +8052,14 @@ let lt = class extends Tn {
       const r = this._seriesIndexForLabel(s), c = r < 0 ? null : ((h = e[r]) == null ? void 0 : h[n ?? t.length - 1]) ?? null;
       return typeof c == "number" && Number.isFinite(c) ? c : null;
     };
-    return Dp({
-      when: n === null ? "Now" : Mp(i * 1e3, Date.now(), this.hass),
+    return Ep({
+      when: n === null ? "Now" : Dp(i * 1e3, Date.now(), this.hass),
       room: o("Room"),
       apparent: o("Apparent"),
       low: o("Low band"),
       high: o("High band"),
       humidity: o("Humidity"),
-      action: Pp(this._intervals, i)
+      action: Mp(this._intervals, i)
     });
   }
   /** Custom legend with per-series toggles (v0.8.3+). Each line-series
@@ -8278,11 +8277,11 @@ function jl(e) {
   var t;
   return ((t = sh.find((n) => n.hours === e)) == null ? void 0 : t.words) ?? `${e} hours`;
 }
-function Dp(e) {
+function Ep(e) {
   const t = [e.when];
   return e.room !== null && t.push(`Room ${rt(e.room)}°`), e.apparent !== null && t.push(`Feels like ${rt(e.apparent)}°`), e.low !== null && e.high !== null ? t.push(`Range ${Ct({ low: e.low, high: e.high })}`) : e.low !== null ? t.push(`Low ${rt(e.low)}°`) : e.high !== null && t.push(`High ${rt(e.high)}°`), e.humidity !== null && t.push(`Humidity ${Math.round(e.humidity)}%`), e.action && t.push(e.action === "heating" ? "Heating" : "Cooling"), t.join(" · ");
 }
-function Mp(e, t, n) {
+function Dp(e, t, n) {
   const i = $n(e, n), o = new Date(e), s = (h) => new Date(h.getFullYear(), h.getMonth(), h.getDate()).getTime(), r = Math.round((s(new Date(t)) - s(o)) / 864e5);
   if (r === 0) return i;
   const c = rh(n).format(o);
@@ -8306,11 +8305,11 @@ function rh(e) {
   const t = (n = e == null ? void 0 : e.locale) == null ? void 0 : n.language;
   return new Intl.DateTimeFormat(t != null && t.startsWith("en") ? t : "en", { weekday: "short" });
 }
-function Pp(e, t) {
+function Mp(e, t) {
   var n;
   return ((n = e.find((i) => i.start <= t && t < i.end)) == null ? void 0 : n.action) ?? null;
 }
-function Np(e, t, n, i) {
+function Pp(e, t, n, i) {
   const o = [];
   for (const s of e) {
     const r = Math.max(n, t(s.start)), c = Math.min(i, t(s.end));
@@ -8320,7 +8319,7 @@ function Np(e, t, n, i) {
   }
   return o;
 }
-function zp(e, t, n) {
+function Np(e, t, n) {
   const i = rh(n), o = { format: (r) => `${i.format(r)} ${r.getDate()}` }, s = t > 36 * 3600;
   return e.map((r) => {
     const c = new Date(r * 1e3), h = $n(r * 1e3, n);
@@ -8345,10 +8344,10 @@ function Bl(e) {
   const i = /^rgba?\(\s*(\d+)\s*,\s*(\d+)\s*,\s*(\d+)/i.exec(t);
   return i ? [Number(i[1]), Number(i[2]), Number(i[3])] : null;
 }
-var Op = Object.defineProperty, Fp = Object.getOwnPropertyDescriptor, Wr = (e, t, n, i) => {
-  for (var o = i > 1 ? void 0 : i ? Fp(t, n) : t, s = e.length - 1, r; s >= 0; s--)
+var zp = Object.defineProperty, Op = Object.getOwnPropertyDescriptor, Wr = (e, t, n, i) => {
+  for (var o = i > 1 ? void 0 : i ? Op(t, n) : t, s = e.length - 1, r; s >= 0; s--)
     (r = e[s]) && (o = (i ? r(t, n, o) : r(o)) || o);
-  return i && o && Op(t, n, o), o;
+  return i && o && zp(t, n, o), o;
 };
 let mo = class extends Ae {
   render() {
@@ -8431,22 +8430,22 @@ Wr([
 mo = Wr([
   Ge("comfort-band-insights-tab")
 ], mo);
-var Hp = Object.defineProperty, Lp = Object.getOwnPropertyDescriptor, wo = (e, t, n, i) => {
-  for (var o = i > 1 ? void 0 : i ? Lp(t, n) : t, s = e.length - 1, r; s >= 0; s--)
+var Fp = Object.defineProperty, Hp = Object.getOwnPropertyDescriptor, wo = (e, t, n, i) => {
+  for (var o = i > 1 ? void 0 : i ? Hp(t, n) : t, s = e.length - 1, r; s >= 0; s--)
     (r = e[s]) && (o = (i ? r(t, n, o) : r(o)) || o);
-  return i && o && Hp(t, n, o), o;
+  return i && o && Fp(t, n, o), o;
 };
-function Rp(e) {
+function Lp(e) {
   return e.charAt(0).toUpperCase() + e.slice(1);
 }
 function Wl(e, t) {
   return `${e} ${t}${e === 1 ? "" : "s"}`;
 }
-const ir = 10, jp = {
+const ir = 10, Rp = {
   too_cold: "Too cool",
   just_right: "Just right",
   too_hot: "Too warm"
-}, Ip = {
+}, jp = {
   wls: "Fitted",
   cached: "Earlier",
   previous: "Run before",
@@ -8570,7 +8569,7 @@ let Yn = class extends Ae {
                     <td>${t(i.perHour)}</td>
                     <td>${n(i) && i.samples !== null ? i.samples : "—"}</td>
                     <td>${n(i) && i.spread !== null ? `${i.spread.toFixed(2)}°` : "—"}</td>
-                    <td>${i.method ? Ip[i.method] ?? i.method : "—"}</td>
+                    <td>${i.method ? jp[i.method] ?? i.method : "—"}</td>
                   </tr>`
     )}
             </tbody>
@@ -8610,9 +8609,9 @@ let Yn = class extends Ae {
       e.peak_state === "active" ? "during a peak" : e.peak_state === "preconditioning" ? "ahead of a peak" : ""
     ].filter(Boolean);
     return v`<li>
-      <span class="said">${jp[e.label] ?? e.label}</span>
+      <span class="said">${Rp[e.label] ?? e.label}</span>
       <div class="detail">
-        ${Rp(
+        ${Lp(
       [Number.isFinite(n) ? fo(n, t, this.hass) : "", o, ...s].filter(Boolean).join(" · ")
     )}
       </div>
@@ -8771,10 +8770,10 @@ wo([
 Yn = wo([
   Ge("comfort-band-diagnostics-tab")
 ], Yn);
-var Up = Object.defineProperty, Bp = Object.getOwnPropertyDescriptor, un = (e, t, n, i) => {
-  for (var o = i > 1 ? void 0 : i ? Bp(t, n) : t, s = e.length - 1, r; s >= 0; s--)
+var Ip = Object.defineProperty, Up = Object.getOwnPropertyDescriptor, un = (e, t, n, i) => {
+  for (var o = i > 1 ? void 0 : i ? Up(t, n) : t, s = e.length - 1, r; s >= 0; s--)
     (r = e[s]) && (o = (i ? r(t, n, o) : r(o)) || o);
-  return i && o && Up(t, n, o), o;
+  return i && o && Ip(t, n, o), o;
 };
 let jt = class extends Ae {
   constructor() {
@@ -8981,12 +8980,12 @@ un([
 jt = un([
   Ge("dual-handle-slider")
 ], jt);
-var Wp = Object.defineProperty, Gp = Object.getOwnPropertyDescriptor, Qn = (e, t, n, i) => {
-  for (var o = i > 1 ? void 0 : i ? Gp(t, n) : t, s = e.length - 1, r; s >= 0; s--)
+var Bp = Object.defineProperty, Wp = Object.getOwnPropertyDescriptor, Qn = (e, t, n, i) => {
+  for (var o = i > 1 ? void 0 : i ? Wp(t, n) : t, s = e.length - 1, r; s >= 0; s--)
     (r = e[s]) && (o = (i ? r(t, n, o) : r(o)) || o);
-  return i && o && Wp(t, n, o), o;
+  return i && o && Bp(t, n, o), o;
 };
-const Vp = 16, Kp = 26, vr = 0.5, or = 3, qp = "Couldn’t set the range. Try again.";
+const Gp = 16, Vp = 26, vr = 0.5, or = 3, Kp = "Couldn’t set the range. Try again.";
 let ln = class extends Ae {
   constructor() {
     super(...arguments), this.zone = "", this._pendingLow = null, this._pendingHigh = null, this._heldRange = null, this._chain = Promise.resolve(), this._onInput = (e) => {
@@ -9001,15 +9000,15 @@ let ln = class extends Ae {
       };
       this._chain = this._chain.then(() => ar(t, n)).catch(() => {
         var i;
-        return (i = this.announce) == null ? void 0 : i.call(this, qp);
+        return (i = this.announce) == null ? void 0 : i.call(this, Kp);
       });
     };
   }
   render() {
     if (!this.hass || !this.entities) return S;
-    const e = Oi(this.hass, this.entities), t = Gl(this.hass, this.entities.manualLow), n = Gl(this.hass, this.entities.manualHigh), i = Yp(e.band.low, e.band.high, t, n), o = this._pendingLow ?? i.low, s = this._pendingHigh ?? i.high, r = this._pendingLow !== null && this._heldRange ? this._heldRange : {
-      min: Math.min(Vp, Math.floor(i.low)),
-      max: Math.max(Kp, Math.ceil(i.high))
+    const e = Oi(this.hass, this.entities), t = Gl(this.hass, this.entities.manualLow), n = Gl(this.hass, this.entities.manualHigh), i = qp(e.band.low, e.band.high, t, n), o = this._pendingLow ?? i.low, s = this._pendingHigh ?? i.high, r = this._pendingLow !== null && this._heldRange ? this._heldRange : {
+      min: Math.min(Gp, Math.floor(i.low)),
+      max: Math.max(Vp, Math.ceil(i.high))
     };
     this._heldRange = r;
     const c = e.scheduled === !1 ? "Sets this room’s range until you change it." : e.scheduled === !0 ? `Sets this room’s range for ${or} hours, then the schedule takes over again.` : `Sets this room’s range for ${or} hours.`;
@@ -9076,14 +9075,14 @@ function Gl(e, t) {
   const i = parseFloat(n.state);
   return Number.isFinite(i) ? i : NaN;
 }
-function Yp(e, t, n, i) {
+function qp(e, t, n, i) {
   let o = 19, s = 22;
   return Number.isFinite(e) && Number.isFinite(t) ? (o = e, s = t) : Number.isFinite(n) && Number.isFinite(i) && (o = n, s = i), o = Math.round(o * 10) / 10, s = Math.round(s * 10) / 10, s - o < vr && (s = o + vr), { low: o, high: s };
 }
-var Zp = Object.defineProperty, Jp = Object.getOwnPropertyDescriptor, Xn = (e, t, n, i) => {
-  for (var o = i > 1 ? void 0 : i ? Jp(t, n) : t, s = e.length - 1, r; s >= 0; s--)
+var Yp = Object.defineProperty, Zp = Object.getOwnPropertyDescriptor, Xn = (e, t, n, i) => {
+  for (var o = i > 1 ? void 0 : i ? Zp(t, n) : t, s = e.length - 1, r; s >= 0; s--)
     (r = e[s]) && (o = (i ? r(t, n, o) : r(o)) || o);
-  return i && o && Zp(t, n, o), o;
+  return i && o && Yp(t, n, o), o;
 };
 let cn = class extends Ae {
   constructor() {
@@ -9330,17 +9329,17 @@ Xn([
 cn = Xn([
   Ge("comfort-band-advanced-tab")
 ], cn);
-var Qp = Object.defineProperty, Xp = Object.getOwnPropertyDescriptor, dn = (e, t, n, i) => {
-  for (var o = i > 1 ? void 0 : i ? Xp(t, n) : t, s = e.length - 1, r; s >= 0; s--)
+var Jp = Object.defineProperty, Qp = Object.getOwnPropertyDescriptor, dn = (e, t, n, i) => {
+  for (var o = i > 1 ? void 0 : i ? Qp(t, n) : t, s = e.length - 1, r; s >= 0; s--)
     (r = e[s]) && (o = (i ? r(t, n, o) : r(o)) || o);
-  return i && o && Qp(t, n, o), o;
+  return i && o && Jp(t, n, o), o;
 };
 const In = [
   { id: "now", label: "Now" },
   { id: "schedule", label: "Schedule" },
   { id: "advanced", label: "Advanced" }
-], eg = 1e3, Vl = ["mousedown", "mouseup", "click"];
-function tg(e) {
+], Xp = 1e3, Vl = ["mousedown", "mouseup", "click"];
+function eg(e) {
   const t = (o) => {
     o.composedPath().includes(e) || (o.preventDefault(), o.stopImmediatePropagation()), o.type === "click" && n();
   }, n = () => {
@@ -9350,7 +9349,7 @@ function tg(e) {
   };
   for (const o of Vl) window.addEventListener(o, t, !0);
   window.addEventListener("pointerdown", n, !0);
-  const i = setTimeout(n, eg);
+  const i = setTimeout(n, Xp);
 }
 let It = class extends Ae {
   constructor() {
@@ -9365,7 +9364,7 @@ let It = class extends Ae {
         (n = e.composedPath()[0]) == null || n.addEventListener(
           "touchend",
           (i) => {
-            i.cancelable && (t.open ? tg(t) : i.preventDefault());
+            i.cancelable && (t.open ? eg(t) : i.preventDefault());
           },
           { once: !0 }
         );
@@ -9710,10 +9709,10 @@ dn([
 It = dn([
   Ge("comfort-band-modal")
 ], It);
-var ng = Object.defineProperty, ig = Object.getOwnPropertyDescriptor, Gr = (e, t, n, i) => {
-  for (var o = i > 1 ? void 0 : i ? ig(t, n) : t, s = e.length - 1, r; s >= 0; s--)
+var tg = Object.defineProperty, ng = Object.getOwnPropertyDescriptor, Gr = (e, t, n, i) => {
+  for (var o = i > 1 ? void 0 : i ? ng(t, n) : t, s = e.length - 1, r; s >= 0; s--)
     (r = e[s]) && (o = (i ? r(t, n, o) : r(o)) || o);
-  return i && o && ng(t, n, o), o;
+  return i && o && tg(t, n, o), o;
 };
 let bo = class extends Ae {
   constructor() {
@@ -9930,10 +9929,10 @@ Gr([
 bo = Gr([
   Ge("comfort-band-card-editor")
 ], bo);
-var og = Object.defineProperty, sg = Object.getOwnPropertyDescriptor, hs = (e, t, n, i) => {
-  for (var o = i > 1 ? void 0 : i ? sg(t, n) : t, s = e.length - 1, r; s >= 0; s--)
+var ig = Object.defineProperty, og = Object.getOwnPropertyDescriptor, hs = (e, t, n, i) => {
+  for (var o = i > 1 ? void 0 : i ? og(t, n) : t, s = e.length - 1, r; s >= 0; s--)
     (r = e[s]) && (o = (i ? r(t, n, o) : r(o)) || o);
-  return i && o && og(t, n, o), o;
+  return i && o && ig(t, n, o), o;
 };
 let Ni = class extends Ae {
   constructor() {
