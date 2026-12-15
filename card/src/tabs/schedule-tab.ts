@@ -509,6 +509,10 @@ export class ComfortBandScheduleTab extends LitElement {
       this._loading = false;
       return;
     }
+    // Off the page, an update still waiting when it left runs all the same
+    // (#144), and nothing would close a subscription opened now. Back on
+    // the page, `connectedCallback` subscribes.
+    if (!this.isConnected) return;
     const gen = ++this._subscribeGen;
     const zone = this.zone;
     const profile = this._profile;

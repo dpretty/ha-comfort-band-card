@@ -3144,6 +3144,7 @@ let We = class extends Ae {
       this._loading = !1;
       return;
     }
+    if (!this.isConnected) return;
     const e = ++this._subscribeGen, t = this.zone, n = this._profile;
     this._transitions.length === 0 && (this._loading = !0), this._error = null;
     try {
@@ -7773,7 +7774,7 @@ let lt = class extends Tn {
     };
   }
   async _subscribe() {
-    if (!this.hass || !this.roomEntity) return;
+    if (!this.hass || !this.roomEntity || !this.isConnected) return;
     this._unsubscribe && this._unsubscribe !== Rl && this._unsubscribe(), this._unsubscribe = Rl;
     const e = ++this._fetchGen;
     this._plot || (this._switching = !1), this._switching || (this._destroyPlot(), this._loading = !0), this._error = null, this._empty = !1;
@@ -10074,7 +10075,7 @@ Ni = hs([
   preview: !1
 });
 console.info(
-  "%c COMFORT-BAND-CARD %c v0.22.24 ",
+  "%c COMFORT-BAND-CARD %c v0.22.25 ",
   "color:white;background:#2196F3;padding:2px 4px;border-radius:3px",
   "color:#000;background:#fff;padding:2px 4px;border-radius:3px"
 );
