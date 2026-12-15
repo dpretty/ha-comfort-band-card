@@ -28,7 +28,6 @@ export const plots: Plot[] = [];
 
 export class StandIn {
   static pxRatio = 1;
-  series: unknown[];
   setSize = vi.fn();
   setData = vi.fn();
   redraw = vi.fn();
@@ -40,7 +39,6 @@ export class StandIn {
     public data: unknown,
     target: HTMLElement,
   ) {
-    this.series = [{}, ...opts.series.slice(1)];
     target.append(this.root);
     plots.push(this as unknown as Plot);
   }

@@ -49,33 +49,33 @@ function makeHass(connection: HassConnection): HomeAssistant {
   };
 }
 
-/** A room's history, its last room reading `room`. */
+/** A room's history, its last room reading `room`. A line it doesn't have
+ *  (its entity '') has none. */
 function history(e: Entities, now: number, room: string) {
-  return {
-    states: {
-      [e.roomEntity]: [
-        { s: '20.0', lu: now - 7200 },
-        { s: room, lu: now - 60 },
-      ],
-      [e.lowEntity]: [{ s: '19.5', lu: now - 7200 }],
-      [e.highEntity]: [{ s: '22.5', lu: now - 7200 }],
-      [e.apparentEntity]: [{ s: '21.9', lu: now - 7200 }],
-      [e.humidityEntity]: [{ s: '45', lu: now - 7200 }],
-      [e.actionEntity]: [{ s: 'heating', lu: now - 7200 }],
-    },
+  const states = {
+    [e.roomEntity]: [
+      { s: '20.0', lu: now - 7200 },
+      { s: room, lu: now - 60 },
+    ],
+    [e.lowEntity]: [{ s: '19.5', lu: now - 7200 }],
+    [e.highEntity]: [{ s: '22.5', lu: now - 7200 }],
+    [e.apparentEntity]: [{ s: '21.9', lu: now - 7200 }],
+    [e.humidityEntity]: [{ s: '45', lu: now - 7200 }],
+    [e.actionEntity]: [{ s: 'heating', lu: now - 7200 }],
   };
+  return { states: Object.fromEntries(Object.entries(states).filter(([id]) => id)) };
 }
 
 /** The gym's chart, with its history drawn. */
-async function drawn() {
+async function drawn(gym = GYM) {
   const sub = captureSubscription();
   const el = await mount('comfort-band-history-chart', {
     hass: makeHass(sub.connection),
-    ...GYM,
+    ...gym,
   } as Partial<ComfortBandHistoryChart>);
   await new Promise((r) => setTimeout(r, 0));
   const now = pinNow();
-  sub.emit(history(GYM, now, '21.3'));
+  sub.emit(history(gym, now, '21.3'));
   await el.updateComplete;
   expect(plots).toHaveLength(1);
   return { el, sub, now };
@@ -88,7 +88,10 @@ const readout = (el: ComfortBandHistoryChart) => words(root(el).querySelector('.
 const status = (el: ComfortBandHistoryChart) => words(root(el).querySelector('.status'));
 
 /** Gives the chart other entities, and waits for their subscription. */
-async function moveTo(el: ComfortBandHistoryChart, props: Partial<Entities>) {
+async function moveTo(
+  el: ComfortBandHistoryChart,
+  props: Partial<Entities> & { hass?: HomeAssistant },
+) {
   Object.assign(el, props);
   await el.updateComplete;
   await new Promise((r) => setTimeout(r, 0));
@@ -102,16 +105,22 @@ async function pickWeek(el: ComfortBandHistoryChart) {
   await el.updateComplete;
 }
 
-describe('comfort-band-history-chart: another room with the same lines (#141)', () => {
+/** The loading message, and nothing of the chart drawn before it. */
+function onlyLoading(el: ComfortBandHistoryChart, range: string) {
+  expect(status(el)).toBe(`Loading ${range} of history…`);
+  expect(plots).toHaveLength(1);
+  expect(plots[0]!.destroy).toHaveBeenCalledTimes(1);
+  expect(host(el).children).toHaveLength(0);
+  expect(host(el).classList.contains('idle')).toBe(true);
+  expect(readout(el)).toBe('');
+  expect(root(el).querySelector('.legend')).toBeNull();
+}
+
+describe('comfort-band-history-chart: another room, or other lines (#141)', () => {
   it('shows nothing of the room before’s chart while the new room’s history loads', async () => {
     const { el } = await drawn();
     await moveTo(el, STUDY);
-    expect(status(el)).toBe('Loading 24 hours of history…');
-    expect(plots[0]!.destroy).toHaveBeenCalledTimes(1);
-    expect(host(el).children).toHaveLength(0);
-    expect(host(el).classList.contains('idle')).toBe(true);
-    expect(readout(el)).toBe('');
-    expect(root(el).querySelector('.legend')).toBeNull();
+    onlyLoading(el, '24 hours');
   });
 
   it.each(Object.keys(GYM) as Array<keyof Entities>)(
@@ -119,13 +128,10 @@ describe('comfort-band-history-chart: another room with the same lines (#141)', 
     async (key) => {
       const { el } = await drawn();
       await moveTo(el, { [key]: STUDY[key] });
-      expect(status(el)).toBe('Loading 24 hours of history…');
-      expect(plots[0]!.destroy).toHaveBeenCalledTimes(1);
-      expect(host(el).children).toHaveLength(0);
+      onlyLoading(el, '24 hours');
     },
   );
 
-  // With a range loading, a plot kept would take data for other lines.
   it.each(Object.keys(GYM) as Array<keyof Entities>)(
     'shows the loading message when the %s alone changes while a range loads',
     async (key) => {
@@ -133,21 +139,46 @@ describe('comfort-band-history-chart: another room with the same lines (#141)', 
       await pickWeek(el);
       expect(readout(el)).toBe('Loading 7 days of history…');
       await moveTo(el, { [key]: STUDY[key] });
-      expect(status(el)).toBe('Loading 7 days of history…');
-      expect(plots[0]!.destroy).toHaveBeenCalledTimes(1);
-      expect(host(el).children).toHaveLength(0);
+      onlyLoading(el, '7 days');
     },
   );
+
+  // The same room, its humidity or feels-like sensor set up or removed. A
+  // plot kept would be given data for other lines than it has.
+  describe.each([
+    { key: 'apparentEntity', label: 'Apparent' },
+    { key: 'humidityEntity', label: 'Humidity' },
+  ] as const)('with the $key alone', ({ key, label }) => {
+    it.each([
+      { change: 'set up', range: '24 hours' },
+      { change: 'set up', range: '7 days' },
+      { change: 'removed', range: '24 hours' },
+      { change: 'removed', range: '7 days' },
+    ])('$change, with $range picked, draws the lines it then has', async (c) => {
+      const without = { ...GYM, [key]: '' };
+      const [before, after] = c.change === 'set up' ? [without, GYM] : [GYM, without];
+      const { el, sub, now } = await drawn(before);
+      if (c.range === '7 days') await pickWeek(el);
+      await moveTo(el, { [key]: after[key] });
+      onlyLoading(el, c.range);
+      expect(sub.subscriptions.at(-1)!.message.entity_ids).toEqual(
+        Object.values(after).filter(Boolean),
+      );
+      sub.emit(history(after, now, '21.5'));
+      await el.updateComplete;
+      expect(plots).toHaveLength(2);
+      const { opts, data } = plots[1]!;
+      expect(opts.series.some((s) => s.label === label)).toBe(c.change === 'set up');
+      expect((data as unknown[]).length).toBe(opts.series.length);
+      expect([...host(el).children]).toEqual([plots[1]!.root]);
+    });
+  });
 
   it('shows the loading message before HA answers the new room’s request', async () => {
     const { el, sub } = await drawn();
     sub.subscribeMessage.mockImplementationOnce(() => new Promise(() => {}));
     await moveTo(el, STUDY);
-    expect(status(el)).toBe('Loading 24 hours of history…');
-    expect(readout(el)).toBe('');
-    expect(root(el).querySelector('.legend')).toBeNull();
-    expect(plots[0]!.destroy).toHaveBeenCalledTimes(1);
-    expect(host(el).children).toHaveLength(0);
+    onlyLoading(el, '24 hours');
   });
 
   it('draws the new room’s history in a plot of its own', async () => {
@@ -171,9 +202,7 @@ describe('comfort-band-history-chart: another room with the same lines (#141)', 
     await el.updateComplete;
     gyms.callback(history(GYM, now, '21.4'));
     await el.updateComplete;
-    expect(plots).toHaveLength(1);
-    expect(host(el).children).toHaveLength(0);
-    expect(status(el)).toBe('Loading 24 hours of history…');
+    onlyLoading(el, '24 hours');
   });
 
   it('keeps a line hidden in the legend hidden in the new room’s plot', async () => {
@@ -199,10 +228,9 @@ describe('comfort-band-history-chart: another room with the same lines (#141)', 
     const { el } = await drawn();
     await pickWeek(el);
     expect(readout(el)).toBe('Loading 7 days of history…');
-    await moveTo(el, STUDY);
-    expect(status(el)).toBe('Loading 7 days of history…');
-    expect(plots[0]!.destroy).toHaveBeenCalledTimes(1);
-    expect(host(el).children).toHaveLength(0);
+    // With a new hass in the same update.
+    await moveTo(el, { ...STUDY, hass: { ...el.hass! } });
+    onlyLoading(el, '7 days');
   });
 
   // A range pick and another room in the same update: another room's.
@@ -210,9 +238,7 @@ describe('comfort-band-history-chart: another room with the same lines (#141)', 
     const { el } = await drawn();
     root(el).querySelector<HTMLButtonElement>('.ranges button[aria-label="7 days"]')!.click();
     await moveTo(el, STUDY);
-    expect(status(el)).toBe('Loading 7 days of history…');
-    expect(plots[0]!.destroy).toHaveBeenCalledTimes(1);
-    expect(host(el).children).toHaveLength(0);
+    onlyLoading(el, '7 days');
   });
 
   // As #34 chose: the chart stays, and the readout says it's loading.

@@ -128,8 +128,8 @@ export class ComfortBandHistoryChart extends ComfortBandChartBase {
   @state() private _hours: number = HOURS_TO_SHOW;
   /** A range picked while a chart is drawn: it stays until the new
    *  range's history arrives, the readout saying it's loading. Not for a
-   *  change of entities (another room): that shows the loading message,
-   *  as on main. */
+   *  change of entities (another room, or this room's lines changing):
+   *  that shows the loading message. */
   @state() private _switching = false;
   /** The data point the pointer (or a tap) is on, from uPlot's cursor;
    *  null for none, when the readout gives the latest. */
@@ -150,8 +150,9 @@ export class ComfortBandHistoryChart extends ComfortBandChartBase {
    *  be focused on a subset of lines without losing the rest of the
    *  context (band edges + the action strip stay visible by default).
    *
-   *  In-session only — re-mounting the chart (zone switch, dialog
-   *  close-and-reopen, HA restart) returns all series to visible.
+   *  In-session only — re-mounting the chart (dialog close-and-reopen,
+   *  HA restart) returns all series to visible. A zone switch keeps
+   *  them hidden.
    *  Persistence is a v0.8.x+ follow-up if it proves useful.
    *
    *  Lit dirty-checks by reference, so toggling reassigns to a fresh
