@@ -286,9 +286,10 @@ export class ComfortBandHistoryChart extends ComfortBandChartBase {
       changed.has('apparentEntity') ||
       changed.has('humidityEntity');
     if (entities || (changed as Map<PropertyKey, unknown>).has('_hours')) {
-      // Only a range picked in the same room keeps the chart drawn while
-      // it loads: a change of entities, with a range pick or after one,
-      // is another room's (#34 review, #141).
+      // Only a range pick alone keeps the chart drawn while it loads. Any
+      // change of entities, with a range pick or after one, shows the
+      // loading message: another room, or this room's lines changing (a
+      // humidity sensor set up) (#34 review, #141).
       if (entities) this._switching = false;
       void this._subscribe();
     }
@@ -357,14 +358,13 @@ export class ComfortBandHistoryChart extends ComfortBandChartBase {
     this._unsubscribe = SUBSCRIBE_PENDING;
 
     const gen = ++this._fetchGen;
-    // Another range picked in the same room with a chart drawn: it stays
-    // until the new history arrives, and takes it (the room's entities,
-    // and so its lines, are the ones the plot was made for). With none to
-    // keep (the first load, an error, no history, or back on the page),
-    // or for another room, the loading message, and the plot goes: the
-    // host collapses under the message, and a plot left in it would show
-    // over it (#141). Another room's lines may differ too, and a plot
-    // takes data only for the lines it was made with.
+    // Another range picked with a chart drawn: it stays until the new
+    // history arrives, and takes it. No entity has changed since the plot
+    // was made, so the new history is for the lines it has, which is all
+    // a plot can take. With none to keep (the first load, an error, no
+    // history, or back on the page), or once an entity changes, the
+    // loading message, and the plot goes: the host collapses under the
+    // message, and a plot left in it would show below it (#141).
     if (!this._plot) this._switching = false;
     if (!this._switching) {
       this._destroyPlot();
@@ -745,9 +745,8 @@ export class ComfortBandHistoryChart extends ComfortBandChartBase {
     if (!this.hass || !this.roomEntity) {
       return html`<div class="status">No room temperature sensor for this zone.</div>`;
     }
-    // Collapse the canvas host while a status message is showing, so the
-    // message sits under the range buttons and the readout's (empty) two
-    // lines, not under a blank CHART_HEIGHT gap.
+    // Collapse the canvas host while a status message is showing, so
+    // there's no blank CHART_HEIGHT gap under the message.
     const idle = this._loading || this._error !== null || this._empty;
     // Reflect what's actually plotted so screen-reader users get the
     // same disclosure sighted users get from the legend.

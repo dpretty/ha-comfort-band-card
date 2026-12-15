@@ -7600,7 +7600,7 @@ const Tp = [
       width: 100%;
     }
     /* Collapse the host while a status (loading/error/empty) is shown
-       so the user doesn't see a blank gap above the message. */
+       so the user doesn't see a blank gap below the message. */
     .chart-host.idle {
       height: 0;
     }

@@ -6,9 +6,9 @@ import { captureSubscription, mount, pinNow, teardown } from './_fixture.js';
 import { plots } from './_uplot.js';
 
 // Another room picked with History open (#141). The chart's host
-// collapses under the loading message, so a plot left in it shows over
-// the message: the room before's chart under the new room's name. A
-// range picked in the same room keeps its chart while it loads (#34).
+// collapses under the loading message, and a plot left in it still shows
+// below the message: the room before's chart under the new room's name.
+// A range picked in the same room keeps its chart while it loads (#34).
 
 vi.mock('uplot', async () => ({ default: (await import('./_uplot.js')).StandIn }));
 
@@ -124,6 +124,31 @@ describe('comfort-band-history-chart: another room with the same lines (#141)', 
       expect(host(el).children).toHaveLength(0);
     },
   );
+
+  // With a range loading, a plot kept would take data for other lines.
+  it.each(Object.keys(GYM) as Array<keyof Entities>)(
+    'shows the loading message when the %s alone changes while a range loads',
+    async (key) => {
+      const { el } = await drawn();
+      await pickWeek(el);
+      expect(readout(el)).toBe('Loading 7 days of history…');
+      await moveTo(el, { [key]: STUDY[key] });
+      expect(status(el)).toBe('Loading 7 days of history…');
+      expect(plots[0]!.destroy).toHaveBeenCalledTimes(1);
+      expect(host(el).children).toHaveLength(0);
+    },
+  );
+
+  it('shows the loading message before HA answers the new room’s request', async () => {
+    const { el, sub } = await drawn();
+    sub.subscribeMessage.mockImplementationOnce(() => new Promise(() => {}));
+    await moveTo(el, STUDY);
+    expect(status(el)).toBe('Loading 24 hours of history…');
+    expect(readout(el)).toBe('');
+    expect(root(el).querySelector('.legend')).toBeNull();
+    expect(plots[0]!.destroy).toHaveBeenCalledTimes(1);
+    expect(host(el).children).toHaveLength(0);
+  });
 
   it('draws the new room’s history in a plot of its own', async () => {
     const { el, sub, now } = await drawn();
