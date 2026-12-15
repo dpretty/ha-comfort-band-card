@@ -10,7 +10,7 @@ import { plots } from './_uplot.js';
 // An update off the page (#144). As HA hides a card by its `visibility`
 // condition, it can give the card a new `hass` just before taking it off
 // the page, or just after. Lit runs the update off the page either way,
-// where nothing would ever close a subscription it opened.
+// where nothing would close a subscription it opened.
 
 vi.mock('uplot', async () => ({ default: (await import('./_uplot.js')).StandIn }));
 
@@ -45,16 +45,18 @@ const words = (n: Node | null) => n?.textContent!.replace(/\s+/g, ' ').trim();
 const open = (sub: SubscriptionCapture) =>
   sub.subscriptions.filter((s) => s.unsubscribe.mock.calls.length === 0).map((s) => s.message);
 
-/** Puts an element on the page in a holder, as a tab is in its dialog and
- *  the dialog in its card: HA takes off what holds it, not the element. */
+/** Puts an element on the page in a holder's shadow root, as a tab is in
+ *  its dialog and the dialog in its card: HA takes off what holds it, not
+ *  the element. One already on the page moves there in one step. */
 function put<T extends HTMLElement>(el: T): T {
   const holder = document.createElement('div');
-  holder.append(el);
   document.body.append(holder);
+  holder.attachShadow({ mode: 'open' }).append(el);
   return el;
 }
-const takeOff = (el: HTMLElement) => el.parentElement!.remove();
-const putBack = (el: HTMLElement) => document.body.append(el.parentElement!);
+const holderOf = (el: HTMLElement) => (el.getRootNode() as ShadowRoot).host;
+const takeOff = (el: HTMLElement) => holderOf(el).remove();
+const putBack = (el: HTMLElement) => document.body.append(holderOf(el));
 
 async function settle(el: ComfortBandHistoryChart | ComfortBandScheduleTab) {
   for (let i = 0; i < 2; i++) {
@@ -172,12 +174,27 @@ describe('comfort-band-history-chart off the page (#144)', () => {
 
   it('keeps one subscription when moved in the page with a new `hass` waiting', async () => {
     const { el, sub } = await drawn();
-    const holder = document.createElement('div');
-    document.body.append(holder);
     el.hass = { ...el.hass! };
-    holder.append(el);
-    await settle(el);
+    await settle(put(el));
     expect(open(sub)).toHaveLength(1);
+  });
+
+  it('leaves nothing open, taken off after a refusal, and tries again when put back', async () => {
+    const sub = captureSubscription();
+    sub.subscribeMessage.mockRejectedValueOnce(new Error('Connection lost'));
+    const el = document.createElement('comfort-band-history-chart');
+    Object.assign(el, { hass: makeHass(sub.connection), ...entities('gym') });
+    await settle(put(el));
+    expect(words(root(el).querySelector('.status'))).toContain('Connection lost');
+    el.hass = { ...el.hass! };
+    takeOff(el);
+    await settle(el);
+    expect(sub.callCount).toBe(1);
+    putBack(el);
+    await settle(el);
+    expect(sub.callCount).toBe(2);
+    expect(open(sub)).toHaveLength(1);
+    expect(words(root(el).querySelector('.status'))).toBe('Loading 24 hours of history…');
   });
 
   it('subscribes only once on the page, taken off before its first update', async () => {
@@ -295,6 +312,26 @@ describe('comfort-band-schedule-tab off the page (#144)', () => {
       expect(words(root(el))).toContain('07:30');
       expect(words(root(el))).not.toContain('06:00');
     });
+  });
+
+  it.each([
+    ['while its first schedule loads', false],
+    ['after a refusal', true],
+  ])('leaves nothing open, taken off %s with another profile waiting', async (_when, refused) => {
+    const sub = captureSubscription();
+    if (refused) sub.subscribeMessage.mockRejectedValueOnce(new Error('Connection lost'));
+    const el = document.createElement('comfort-band-schedule-tab');
+    Object.assign(el, { hass: makeHass(sub.connection), zone: 'gym' });
+    await settle(put(el));
+    expect(words(root(el))).toContain(refused ? 'Connection lost' : 'Loading schedule…');
+    become(el, 'away');
+    takeOff(el);
+    await settle(el);
+    expect(sub.callCount).toBe(1);
+    expect(open(sub)).toEqual([]);
+    putBack(el);
+    await settle(el);
+    expect(open(sub)).toEqual([ask('gym', 'away')]);
   });
 
   it('lets go a subscription HA answers once it’s off the page', async () => {
