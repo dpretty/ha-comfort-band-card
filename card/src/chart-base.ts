@@ -206,10 +206,10 @@ export abstract class ComfortBandChartBase extends LitElement {
    * uPlot. uPlot draws axes via the canvas API, which (unlike SVG/DOM) does
    * NOT parse `var(--*)` references — passing `'var(--secondary-text-color)'`
    * straight to uPlot leaves canvas text/lines at uPlot's default (~black),
-   * invisible on HA's dark theme. Resolving once per `_buildOpts()` call lets
-   * a theme change propagate automatically on the next history-stream event;
-   * `getComputedStyle` is microseconds and stream events are infrequent, so
-   * memoising would add staleness without buying us anything.
+   * invisible on HA's dark theme. A canvas keeps the colours it was given,
+   * so the history chart reads them again at each history update, and at
+   * each new `hass` while a plot is drawn, and draws its plot again if
+   * they've changed (#100).
    */
   protected _resolveColor(varName: string, fallback: string): string {
     return getComputedStyle(this).getPropertyValue(varName).trim() || fallback;

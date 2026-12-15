@@ -61,6 +61,20 @@ interface ActionInterval {
   action: 'heating' | 'cooling';
 }
 
+/** The theme's colours the plot is drawn in, resolved (#100). */
+interface PlotColours {
+  heat: string;
+  cool: string;
+  room: string;
+  secondaryText: string;
+  grid: string;
+  primaryText: string;
+}
+
+/** One string for a set of colours, to tell whether the theme's changed. */
+export const coloursKey = (c: PlotColours): string =>
+  [c.heat, c.cool, c.room, c.secondaryText, c.grid, c.primaryText].join(' ');
+
 /** Pixel height of the chart canvas. Single source of truth: read by
  *  the uPlot options, the ResizeObserver setSize call, AND the CSS
  *  `.chart-host` rule (interpolated via `unsafeCSS` below). */
@@ -110,6 +124,10 @@ export class ComfortBandHistoryChart extends ComfortBandChartBase {
   private _data: AlignedData | null = null;
   /** The strip's colours, as last drawn, for the legend's swatches. */
   private _stripColors = { heating: '', cooling: '' };
+  /** The theme's colours the plot was drawn in (`coloursKey`); null before
+   *  the first. A canvas can't read CSS variables, so a theme change needs
+   *  the plot drawn again (#100). */
+  private _plotColours: string | null = null;
 
   /** How many hours back the chart shows (#34). */
   @state() private _hours: number = HOURS_TO_SHOW;
@@ -279,6 +297,53 @@ export class ComfortBandHistoryChart extends ComfortBandChartBase {
       if (!(changed as Map<PropertyKey, unknown>).has('_hours')) this._switching = false;
       void this._subscribe();
     }
+    // A theme change comes with a new `hass` (#100). The plot was drawn in
+    // the old theme's colours, so draw it again, with the same data, if
+    // they've changed.
+    if (changed.has('hass') && this._plot && this._data && this._host) {
+      const colours = this._colours();
+      if (coloursKey(colours) !== this._plotColours) {
+        this._newPlot(this._buildOpts(this._host.clientWidth || 400, colours), this._data, colours);
+        // The legend's heating and cooling swatches take the strip's colours.
+        this.requestUpdate();
+      }
+    }
+  }
+
+  /** A plot in place of any drawn, from `opts` built in `colours`, with
+   *  no point pointed at, since a new plot's cursor is on none (#100). */
+  private _newPlot(opts: UPlotOptions, data: AlignedData, colours: PlotColours): void {
+    if (!this._host) return;
+    this._destroyPlot();
+    this._host.innerHTML = '';
+    this._plot = new uPlot(opts, data, this._host);
+    this._plotColours = coloursKey(colours);
+    this._cursorIdx = null;
+    this._observeResize();
+  }
+
+  /** The theme's colours for the plot, resolved: a canvas can't read CSS
+   *  variables. */
+  private _colours(): PlotColours {
+    return {
+      heat: this._resolveColor('--cb-action-heating', '#d9603f'),
+      cool: this._resolveColor('--cb-action-cooling', '#2f7fcc'),
+      room: this._resolveColor('--primary-color', '#03a9f4'),
+      // Axes are canvas-drawn so the `var(--*)` strings can't be passed
+      // through to uPlot directly — v0.8.1 did, and rendered axis text in
+      // uPlot's default black (invisible on HA's dark theme). Resolved
+      // here for the axis stroke AND the humidity series stroke (both
+      // intentionally share the secondary-text token).
+      // `_resolveColor` uses `getComputedStyle().getPropertyValue()` which
+      // returns the var's substituted string verbatim. Reading from the
+      // cb-* tokens would produce the literal "light-dark(...)" text when
+      // HA's tokens are unset — canvas can't parse that. Read from the
+      // raw HA tokens (which resolve to plain color strings) and supply
+      // a hex fallback for the unset case.
+      secondaryText: this._resolveColor('--secondary-text-color', '#727272'),
+      grid: this._resolveColor('--divider-color', '#e0e0e0'),
+      primaryText: this._resolveColor('--primary-text-color', '#212121'),
+    };
   }
 
   private async _subscribe(): Promise<void> {
@@ -507,40 +572,33 @@ export class ComfortBandHistoryChart extends ComfortBandChartBase {
     this._data = data;
     // The readout reads `_data`: a live update must redraw it too.
     this.requestUpdate();
-    const opts: UPlotOptions = this._buildOpts(this._host.clientWidth || 400);
+    const colours = this._colours();
+    const opts = this._buildOpts(this._host.clientWidth || 400, colours);
 
-    if (this._plot) {
+    // A plot drawn in other colours (the theme changed, #100) is replaced
+    // by one in the new colours, with the new data.
+    if (this._plot && coloursKey(colours) === this._plotColours) {
       this._plot.setSize({ width: opts.width, height: opts.height });
       this._plot.setData(data);
       this._plot.redraw(false, true);
     } else {
-      this._host.innerHTML = '';
-      this._plot = new uPlot(opts, data, this._host);
-      this._observeResize();
+      this._newPlot(opts, data, colours);
     }
   }
 
-  private _buildOpts(width: number): UPlotOptions {
-    const heatColor = this._resolveColor('--cb-action-heating', '#d9603f');
-    const coolColor = this._resolveColor('--cb-action-cooling', '#2f7fcc');
-    const roomColor = this._resolveColor('--primary-color', '#03a9f4');
-    // Axes are canvas-drawn so the `var(--*)` strings can't be passed
-    // through to uPlot directly — v0.8.1 did, and rendered axis text in
-    // uPlot's default black (invisible on HA's dark theme). Resolve
-    // once here and reuse for the axis stroke AND the humidity series
-    // stroke (both intentionally share the secondary-text token).
-    // `_resolveColor` uses `getComputedStyle().getPropertyValue()` which
-    // returns the var's substituted string verbatim. Reading from the
-    // cb-* tokens would produce the literal "light-dark(...)" text when
-    // HA's tokens are unset — canvas can't parse that. Read from the
-    // raw HA tokens (which resolve to plain color strings) and supply
-    // a hex fallback for the unset case.
-    const secondaryText = this._resolveColor('--secondary-text-color', '#727272');
-    const gridStroke = this._resolveColor('--divider-color', '#e0e0e0');
+  /** The plot's options, in `colours` (the theme's now, by default). */
+  private _buildOpts(width: number, colours: PlotColours = this._colours()): UPlotOptions {
+    const {
+      heat: heatColor,
+      cool: coolColor,
+      room: roomColor,
+      secondaryText,
+      grid: gridStroke,
+      primaryText,
+    } = colours;
     // The strip's colours: the action's, 30% of the way to the text's, as
     // the band gauge's (#22), so they stand out from the card in either
     // theme (#34). Kept for the legend's swatches.
-    const primaryText = this._resolveColor('--primary-text-color', '#212121');
     this._stripColors = {
       heating: mixColor(heatColor, primaryText, 0.3),
       cooling: mixColor(coolColor, primaryText, 0.3),

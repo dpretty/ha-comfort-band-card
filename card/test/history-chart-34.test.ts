@@ -3,6 +3,7 @@ import '../src/history-chart.js';
 import uPlot from 'uplot';
 import {
   actionAt,
+  coloursKey,
   fitAxis,
   mixColor,
   readoutLine,
@@ -78,6 +79,8 @@ type Internals = {
   ) => Array<{ start: number; end: number; action: string }>;
   _data: Array<Array<number | null>> | null;
   _toggleLabel: (label: string) => void;
+  _plotColours: string | null;
+  _colours: () => Parameters<typeof coloursKey>[0];
 };
 const internals = (el: ComfortBandHistoryChart) => el as unknown as Internals;
 
@@ -91,6 +94,13 @@ function fakePlot(seriesCount: number) {
     redraw: vi.fn(),
     setSeries: vi.fn(),
   };
+}
+
+/** The stand-in in place of a plot drawn in the theme's colours now, so
+ *  the chart gives it new data rather than drawing a plot again (#100). */
+function useFakePlot(el: ComfortBandHistoryChart, seriesCount: number) {
+  internals(el)._plot = fakePlot(seriesCount);
+  internals(el)._plotColours = coloursKey(internals(el)._colours());
 }
 
 async function chart(
@@ -439,7 +449,7 @@ describe('comfort-band-history-chart ranges (#34)', () => {
   it('asks nothing new for the range already shown, leaving its chart as it is', async () => {
     const { el, sub } = await chart(FULL);
     const now = pinNow();
-    internals(el)._plot = fakePlot(3);
+    useFakePlot(el, 3);
     sub.emit({ states: ROOM(now) });
     await el.updateComplete;
     rangeButtons(el)[1].click();
@@ -454,7 +464,7 @@ describe('comfort-band-history-chart ranges (#34)', () => {
   it('keeps the chart while another range loads, the readout saying so', async () => {
     const { el, sub } = await chart(FULL);
     const now = pinNow();
-    internals(el)._plot = fakePlot(3);
+    useFakePlot(el, 3);
     sub.emit({
       states: {
         'sensor.gym_room_temperature': [{ s: '21.0', lu: now - 60 }],
@@ -498,7 +508,7 @@ describe('comfort-band-history-chart: a range picked with no chart drawn (#34 re
 
   it('shows the loading message after no history', async () => {
     const { el, sub } = await chart(FULL);
-    internals(el)._plot = fakePlot(3);
+    useFakePlot(el, 3);
     sub.emit({ states: { 'sensor.gym_room_temperature': [] } });
     await el.updateComplete;
     expect(root(el).querySelector('.status')!.textContent).toContain('No history available');
@@ -524,7 +534,7 @@ describe('comfort-band-history-chart: a range picked with no chart drawn (#34 re
   it('shows the loading message when put back on the page while a range loads', async () => {
     const { el, sub } = await chart(FULL);
     const now = pinNow();
-    internals(el)._plot = fakePlot(3);
+    useFakePlot(el, 3);
     sub.emit({ states: ROOM(now) });
     await el.updateComplete;
     await pickWeek(el);
@@ -542,7 +552,7 @@ describe('comfort-band-history-chart: a range picked with no chart drawn (#34 re
   it('shows the loading message for another room picked while a range loads', async () => {
     const { el, sub } = await chart(FULL);
     const now = pinNow();
-    internals(el)._plot = fakePlot(3);
+    useFakePlot(el, 3);
     sub.emit({ states: ROOM(now) });
     await el.updateComplete;
     await pickWeek(el);
@@ -558,7 +568,7 @@ describe('comfort-band-history-chart: a range picked with no chart drawn (#34 re
   it('shows the loading message for another band edge picked while a range loads', async () => {
     const { el, sub } = await chart(FULL);
     const now = pinNow();
-    internals(el)._plot = fakePlot(3);
+    useFakePlot(el, 3);
     sub.emit({ states: ROOM(now) });
     await el.updateComplete;
     await pickWeek(el);
@@ -575,7 +585,7 @@ describe('comfort-band-history-chart: another room (#34 review)', () => {
   it('shows the loading message for another room, as main does', async () => {
     const { el, sub } = await chart(FULL);
     const now = pinNow();
-    internals(el)._plot = fakePlot(3);
+    useFakePlot(el, 3);
     sub.emit({
       states: {
         'sensor.gym_room_temperature': [{ s: '21.0', lu: now - 60 }],
@@ -600,7 +610,7 @@ describe('comfort-band-history-chart readout (#34)', () => {
     const { el, sub } = await chart(props);
     const now = pinNow();
     const count = props === OVERLAYS ? 5 : 3;
-    internals(el)._plot = fakePlot(count);
+    useFakePlot(el, count);
     sub.emit({
       states: {
         'sensor.gym_room_temperature': [
@@ -626,7 +636,7 @@ describe('comfort-band-history-chart readout (#34)', () => {
   it('gives now’s heating or cooling as "Now", whenever the last reading was', async () => {
     const { el, sub } = await chart(FULL);
     const now = pinNow();
-    internals(el)._plot = fakePlot(3);
+    useFakePlot(el, 3);
     const room = {
       'sensor.gym_room_temperature': [{ s: '19.4', lu: now - 900 }],
       'sensor.gym_effective_low': [{ s: '19.5', lu: now - 7200 }],
@@ -651,7 +661,7 @@ describe('comfort-band-history-chart readout (#34)', () => {
   it('runs the chart to now, with each heating or cooling change on its time axis', async () => {
     const { el, sub } = await chart(FULL);
     const now = pinNow();
-    internals(el)._plot = fakePlot(3);
+    useFakePlot(el, 3);
     sub.emit({
       states: {
         'sensor.gym_room_temperature': [
@@ -688,7 +698,7 @@ describe('comfort-band-history-chart readout (#34)', () => {
   it('gives a live update’s values at once', async () => {
     const { el, sub } = await chart(FULL);
     const now = pinNow();
-    internals(el)._plot = fakePlot(3);
+    useFakePlot(el, 3);
     sub.emit({
       states: {
         'sensor.gym_room_temperature': [{ s: '21.0', lu: now - 600 }],
@@ -740,7 +750,7 @@ describe('comfort-band-history-chart readout (#34)', () => {
     pinNow();
     vi.setSystemTime(at);
     const now = Math.floor(at.getTime() / 1000);
-    internals(el)._plot = fakePlot(3);
+    useFakePlot(el, 3);
     sub.emit({
       states: {
         'sensor.gym_room_temperature': [
