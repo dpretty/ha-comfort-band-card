@@ -220,6 +220,16 @@ describe('comfort-band-history-chart after a theme change (#100)', () => {
     expect(readout(el)).toContain('Room 21.8°');
   });
 
+  it('reads the theme again only with a new hass or new history, not as the pointer moves', async () => {
+    const { el } = await drawn();
+    const read = vi.spyOn(internals(el), '_resolveColor');
+    for (const idx of [0, 1, 0, null]) {
+      internals(el)._cursorIdx = idx;
+      await el.updateComplete;
+    }
+    expect(read).not.toHaveBeenCalled();
+  });
+
   it('gives an update its data on the plot it has, in the same colours', async () => {
     const { el, emit } = await drawn();
     emit('21.8');
