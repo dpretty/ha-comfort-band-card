@@ -3420,6 +3420,8 @@ We.styles = [
       }
       .error {
         color: var(--error-color, #b71c1c);
+        /* HA's reason can hold a long name (#146). */
+        overflow-wrap: anywhere;
       }
       .list-toolbar {
         display: flex;
@@ -4230,6 +4232,8 @@ kn.styles = [
         background: rgba(183, 28, 28, 0.1);
         color: var(--error-color, #b71c1c);
         font-size: 12px;
+        /* HA's reason can hold a long name (#146). */
+        overflow-wrap: anywhere;
       }
       .upgrade-hint {
         margin-top: var(--cb-gap-md);
@@ -4919,6 +4923,8 @@ Xt.styles = [
       .error {
         color: var(--error-color, #b71c1c);
         font-size: 12px;
+        /* HA's reason can hold a long name (#146). */
+        overflow-wrap: anywhere;
         margin: 0 0 var(--cb-gap-sm);
       }
       /* WCAG 2.5.5: 44px tall (#3), as the menu's items are. */
@@ -7616,6 +7622,8 @@ const Tp = [
       padding: var(--cb-gap-lg);
       color: var(--cb-text-secondary);
       font-size: 13px;
+      /* HA's reason can hold a long name (#146). */
+      overflow-wrap: anywhere;
     }
     .legend {
       display: flex;

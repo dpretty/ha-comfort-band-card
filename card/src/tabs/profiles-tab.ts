@@ -156,6 +156,8 @@ export class ComfortBandProfilesTab extends LitElement {
       .error {
         color: var(--error-color, #b71c1c);
         font-size: 12px;
+        /* HA's reason can hold a long name (#146). */
+        overflow-wrap: anywhere;
         margin: 0 0 var(--cb-gap-sm);
       }
       /* WCAG 2.5.5: 44px tall (#3), as the menu's items are. */

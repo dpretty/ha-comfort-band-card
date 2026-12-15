@@ -2,8 +2,10 @@ import { afterEach, beforeEach, describe, it, expect, vi } from 'vitest';
 import '../src/history-chart.js';
 import '../src/tabs/profiles-tab.js';
 import '../src/tabs/schedule-tab.js';
+import '../src/tabs/settings-tab.js';
 import { refusalReason } from '../src/services.js';
 import type { HassConnection, HomeAssistant, ProfileSchedule } from '../src/types.js';
+import { cssRules } from './_css.js';
 import { mount, stubConnection, teardown } from './_fixture.js';
 
 // Why HA refused something (#146). HA's websocket library doesn't reject with
@@ -214,4 +216,18 @@ describe.each(PLACES)('%s, refused', (_place, refuse, otherwise) => {
   it('says it failed when HA gives no reason', async () => {
     expect(await refuse(refused(''))).toEqual([otherwise]);
   });
+});
+
+// HA's reason can name a profile: up to 64 characters, with no space to wrap at.
+it.each([
+  ['comfort-band-history-chart', '.status'],
+  ['comfort-band-schedule-tab', '.error'],
+  ['comfort-band-profiles-tab', '.error'],
+  ['comfort-band-settings-tab', '.error'],
+])('%s breaks a long name in a reason', (tag, message) => {
+  const wraps = cssRules(tag)
+    .filter((r) => r.selector.split(/,\s*/).includes(message))
+    .flatMap((r) => r.body.split(/;\s*/))
+    .filter((d) => /^(overflow-wrap|word-wrap|word-break|white-space)\b/.test(d));
+  expect(wraps).toEqual(['overflow-wrap: anywhere']);
 });

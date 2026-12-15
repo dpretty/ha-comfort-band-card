@@ -192,6 +192,8 @@ export class ComfortBandScheduleTab extends LitElement {
       }
       .error {
         color: var(--error-color, #b71c1c);
+        /* HA's reason can hold a long name (#146). */
+        overflow-wrap: anywhere;
       }
       .list-toolbar {
         display: flex;
