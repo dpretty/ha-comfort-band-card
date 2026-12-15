@@ -4,13 +4,13 @@ import '../src/tabs/schedule-tab.js';
 import type { ComfortBandHistoryChart } from '../src/history-chart.js';
 import type { ComfortBandScheduleTab } from '../src/tabs/schedule-tab.js';
 import type { HassConnection, HomeAssistant } from '../src/types.js';
-import { captureSubscription, mount, teardown, type SubscriptionCapture } from './_fixture.js';
+import { captureSubscription, teardown, type SubscriptionCapture } from './_fixture.js';
 import { plots } from './_uplot.js';
 
-// Taken off the page with an update waiting (#144). HA does this to a card
-// whose `visibility` condition turns false: it gives the card the new
-// `hass`, then removes it in the same task. Lit still runs the update, off
-// the page, where nothing would ever close a subscription it opened.
+// An update off the page (#144). As HA hides a card by its `visibility`
+// condition, it can give the card a new `hass` just before taking it off
+// the page, or just after. Lit runs the update off the page either way,
+// where nothing would ever close a subscription it opened.
 
 vi.mock('uplot', async () => ({ default: (await import('./_uplot.js')).StandIn }));
 
@@ -44,6 +44,17 @@ const words = (n: Node | null) => n?.textContent!.replace(/\s+/g, ' ').trim();
 /** The messages of the subscriptions not let go. */
 const open = (sub: SubscriptionCapture) =>
   sub.subscriptions.filter((s) => s.unsubscribe.mock.calls.length === 0).map((s) => s.message);
+
+/** Puts an element on the page in a holder, as a tab is in its dialog and
+ *  the dialog in its card: HA takes off what holds it, not the element. */
+function put<T extends HTMLElement>(el: T): T {
+  const holder = document.createElement('div');
+  holder.append(el);
+  document.body.append(holder);
+  return el;
+}
+const takeOff = (el: HTMLElement) => el.parentElement!.remove();
+const putBack = (el: HTMLElement) => document.body.append(el.parentElement!);
 
 async function settle(el: ComfortBandHistoryChart | ComfortBandScheduleTab) {
   for (let i = 0; i < 2; i++) {
@@ -92,11 +103,9 @@ describe('comfort-band-history-chart off the page (#144)', () => {
   /** The gym's chart, with its history drawn. */
   async function drawn() {
     const sub = captureSubscription();
-    const el = await mount('comfort-band-history-chart', {
-      hass: makeHass(sub.connection),
-      ...entities('gym'),
-    } as Partial<ComfortBandHistoryChart>);
-    await settle(el);
+    const el = document.createElement('comfort-band-history-chart');
+    Object.assign(el, { hass: makeHass(sub.connection), ...entities('gym') });
+    await settle(put(el));
     sub.emit(history('gym'));
     await settle(el);
     expect(plots).toHaveLength(1);
@@ -122,29 +131,34 @@ describe('comfort-band-history-chart off the page (#144)', () => {
     const { el, sub } = await drawn();
     change(el, sub);
     expect(el.isUpdatePending).toBe(true);
-    el.remove();
+    takeOff(el);
     await settle(el);
     expect(sub.callCount).toBe(1);
     expect(open(sub)).toEqual([]);
     expect(watching.size).toBe(0);
   });
 
-  it('leaves nothing open when a new `hass` comes while it’s off the page', async () => {
-    const { el, sub } = await drawn();
-    el.remove();
-    await settle(el);
-    el.hass = { ...el.hass! };
-    await settle(el);
-    expect(sub.callCount).toBe(1);
-    expect(open(sub)).toEqual([]);
-  });
+  it.each(UPDATES.filter(([name]) => ['a new `hass`', 'another room'].includes(name)))(
+    'leaves nothing open, given %s once it’s off the page',
+    async (_name, change) => {
+      const { el, sub } = await drawn();
+      takeOff(el);
+      await settle(el);
+      change(el, sub);
+      expect(el.isUpdatePending).toBe(true);
+      await settle(el);
+      expect(sub.callCount).toBe(1);
+      expect(open(sub)).toEqual([]);
+      expect(watching.size).toBe(0);
+    },
+  );
 
   it('subscribes once when put back, for the room it then has, and draws', async () => {
     const { el, sub } = await drawn();
     Object.assign(el, entities('study'));
-    el.remove();
+    takeOff(el);
     await settle(el);
-    document.body.append(el);
+    putBack(el);
     await settle(el);
     expect(sub.callCount).toBe(2);
     expect(open(sub).map((m) => m.entity_ids)).toEqual([Object.values(entities('study'))]);
@@ -170,11 +184,10 @@ describe('comfort-band-history-chart off the page (#144)', () => {
     const sub = captureSubscription();
     const el = document.createElement('comfort-band-history-chart');
     Object.assign(el, { hass: makeHass(sub.connection), ...entities('gym') });
-    document.body.append(el);
-    el.remove();
+    takeOff(put(el));
     await settle(el);
     expect(sub.callCount).toBe(0);
-    document.body.append(el);
+    putBack(el);
     await settle(el);
     expect(sub.callCount).toBe(1);
     expect(open(sub)).toHaveLength(1);
@@ -239,11 +252,9 @@ describe('comfort-band-schedule-tab off the page (#144)', () => {
   /** The gym's schedule for the home profile, shown. */
   async function shown() {
     const sub = captureSubscription();
-    const el = await mount('comfort-band-schedule-tab', {
-      hass: makeHass(sub.connection),
-      zone: 'gym',
-    });
-    await settle(el);
+    const el = document.createElement('comfort-band-schedule-tab');
+    Object.assign(el, { hass: makeHass(sub.connection), zone: 'gym' });
+    await settle(put(el));
     sub.emit(schedule('06:00'));
     await settle(el);
     expect(words(root(el))).toContain('06:00');
@@ -256,37 +267,61 @@ describe('comfort-band-schedule-tab off the page (#144)', () => {
     ['another room', (el) => (el.zone = 'study'), 'study', 'home'],
   ];
 
-  it.each(CHANGES)(
-    'leaves nothing open, taken off with %s waiting, and shows its schedule when put back',
-    async (_name, change, zone, profile) => {
+  describe.each(CHANGES)('%s', (_name, change, zone, profile) => {
+    it.each([
+      ['waiting as it left', true],
+      ['given once it’s off the page', false],
+    ])('%s: leaves nothing open, and shows its schedule when put back', async (_when, before) => {
       const { el, sub } = await shown();
-      change(el);
+      if (before) change(el);
+      takeOff(el);
+      if (!before) {
+        await settle(el);
+        change(el);
+      }
       expect(el.isUpdatePending).toBe(true);
-      el.remove();
       await settle(el);
       expect(sub.callCount).toBe(1);
       expect(open(sub)).toEqual([]);
 
-      document.body.append(el);
+      putBack(el);
       await settle(el);
       expect(sub.callCount).toBe(2);
       expect(open(sub)).toEqual([ask(zone, profile)]);
+      // Nor does the old list show while the new one loads.
+      expect(words(root(el))).not.toContain('06:00');
       sub.emit(schedule('07:30'));
       await settle(el);
       expect(words(root(el))).toContain('07:30');
       expect(words(root(el))).not.toContain('06:00');
-    },
-  );
+    });
+  });
+
+  it('lets go a subscription HA answers once it’s off the page', async () => {
+    const letGo = vi.fn();
+    let answer = (_letGo: () => void) => {};
+    const subscribeMessage = vi.fn(() => new Promise<() => void>((r) => (answer = r)));
+    const el = document.createElement('comfort-band-schedule-tab');
+    Object.assign(el, {
+      hass: makeHass({ subscribeMessage } as unknown as HassConnection),
+      zone: 'gym',
+    });
+    await settle(put(el));
+    expect(subscribeMessage).toHaveBeenCalledTimes(1);
+    takeOff(el);
+    answer(letGo);
+    await settle(el);
+    expect(letGo).toHaveBeenCalledTimes(1);
+  });
 
   it('subscribes only once on the page, taken off before its first update', async () => {
     const sub = captureSubscription();
     const el = document.createElement('comfort-band-schedule-tab');
     Object.assign(el, { hass: makeHass(sub.connection), zone: 'gym' });
-    document.body.append(el);
-    el.remove();
+    takeOff(put(el));
     await settle(el);
     expect(sub.callCount).toBe(0);
-    document.body.append(el);
+    putBack(el);
     await settle(el);
     expect(open(sub)).toEqual([ask('gym', 'home')]);
     expect(sub.callCount).toBe(1);

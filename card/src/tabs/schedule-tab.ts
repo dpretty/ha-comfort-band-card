@@ -509,9 +509,10 @@ export class ComfortBandScheduleTab extends LitElement {
       this._loading = false;
       return;
     }
-    // Off the page, an update still waiting when it left runs all the same
-    // (#144), and nothing would close a subscription opened now. Back on
-    // the page, `connectedCallback` subscribes.
+    // Off the page, Lit still runs an update: one waiting as the tab left,
+    // or one for a `hass` given since. HA can do either as it hides a card
+    // (#144). Nothing would close a subscription opened now. Back on the
+    // page, `connectedCallback` subscribes.
     if (!this.isConnected) return;
     const gen = ++this._subscribeGen;
     const zone = this.zone;
