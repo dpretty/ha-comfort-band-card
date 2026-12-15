@@ -1,0 +1,259 @@
+import { afterEach, describe, it, expect, vi } from 'vitest';
+import '../src/history-chart.js';
+import { mixColor } from '../src/history-chart.js';
+import type { ComfortBandHistoryChart } from '../src/history-chart.js';
+import type { HomeAssistant, HassConnection } from '../src/types.js';
+import { captureSubscription, mount, pinNow, teardown } from './_fixture.js';
+
+// A theme change with the History chart open (#100). The chart draws on a
+// canvas, which keeps the colours it was given, so the chart must draw its
+// plot again in the new theme's. uPlot can't draw here (no canvas), so a
+// stand-in records each plot made: its options, its data, and its calls.
+
+type Opts = {
+  series: Array<{ label?: string; stroke?: string; show?: boolean }>;
+  axes: Array<{ stroke?: string; grid?: { stroke?: string; show?: boolean } }>;
+};
+type Plot = {
+  opts: Opts;
+  data: unknown;
+  destroy: ReturnType<typeof vi.fn>;
+  setData: ReturnType<typeof vi.fn>;
+  setSeries: ReturnType<typeof vi.fn>;
+};
+const plots = vi.hoisted(() => [] as Plot[]);
+
+vi.mock('uplot', () => {
+  class StandIn {
+    static pxRatio = 1;
+    series: unknown[];
+    destroy = vi.fn();
+    setSize = vi.fn();
+    setData = vi.fn();
+    redraw = vi.fn();
+    setSeries = vi.fn();
+    constructor(
+      public opts: Opts,
+      public data: unknown,
+    ) {
+      this.series = [{}, ...opts.series.slice(1)];
+      plots.push(this as unknown as Plot);
+    }
+  }
+  return { default: StandIn };
+});
+
+afterEach(() => {
+  teardown();
+  plots.length = 0;
+});
+
+const OVERLAYS = {
+  roomEntity: 'sensor.gym_room_temperature',
+  lowEntity: 'sensor.gym_effective_low',
+  highEntity: 'sensor.gym_effective_high',
+  actionEntity: 'sensor.gym_current_action',
+  apparentEntity: 'sensor.gym_apparent_temperature',
+  humidityEntity: 'sensor.gym_humidity',
+};
+
+function makeHass(connection: HassConnection): HomeAssistant {
+  return {
+    states: {},
+    devices: {},
+    entities: {},
+    connection,
+    callService: vi.fn(),
+    callWS: vi.fn(),
+    locale: { language: 'en-GB', time_format: '24' },
+  };
+}
+
+/** Two themes: each variable the plot reads is a colour of its own in
+ *  each, so a line or axis drawn from the wrong variable, or left in the
+ *  old theme's, shows. */
+const LIGHT: Record<string, string> = {
+  '--cb-action-heating': '#aa0000',
+  '--cb-action-cooling': '#0000aa',
+  '--primary-color': '#00aa00',
+  '--secondary-text-color': '#555555',
+  '--divider-color': '#dddddd',
+  '--primary-text-color': '#111111',
+};
+const DARK: Record<string, string> = {
+  '--cb-action-heating': '#ff3300',
+  '--cb-action-cooling': '#3366ff',
+  '--primary-color': '#33cc33',
+  '--secondary-text-color': '#999999',
+  '--divider-color': '#444444',
+  '--primary-text-color': '#eeeeee',
+};
+
+type Internals = {
+  _resolveColor: (name: string, fallback: string) => string;
+  _cursorIdx: number | null;
+  _stripColors: { heating: string; cooling: string };
+};
+const internals = (el: ComfortBandHistoryChart) => el as unknown as Internals;
+
+/** A chart with history drawn in `LIGHT`; `theme.now` is the theme the
+ *  page has, which a test changes. */
+async function drawn() {
+  const sub = captureSubscription();
+  const el = await mount('comfort-band-history-chart', {
+    hass: makeHass(sub.connection),
+    ...OVERLAYS,
+  } as Partial<ComfortBandHistoryChart>);
+  await new Promise((r) => setTimeout(r, 0));
+  const theme = { now: LIGHT };
+  internals(el)._resolveColor = (name) => theme.now[name]!;
+  const now = pinNow();
+  const emit = (room: string) =>
+    sub.emit({
+      states: {
+        'sensor.gym_room_temperature': [
+          { s: '20.0', lu: now - 7200 },
+          { s: room, lu: now - 60 },
+        ],
+        'sensor.gym_effective_low': [{ s: '19.5', lu: now - 7200 }],
+        'sensor.gym_effective_high': [{ s: '22.5', lu: now - 7200 }],
+        'sensor.gym_apparent_temperature': [{ s: '21.9', lu: now - 7200 }],
+        'sensor.gym_humidity': [{ s: '45', lu: now - 7200 }],
+        'sensor.gym_current_action': [{ s: 'heating', lu: now - 7200 }],
+      },
+    });
+  emit('21.3');
+  await el.updateComplete;
+  /** A new `hass`, as HA sends with a theme change (or any other). */
+  const tick = async () => {
+    el.hass = { ...el.hass! };
+    await el.updateComplete;
+  };
+  return { el, sub, theme, emit, tick };
+}
+
+/** Each line's colour and each axis's, as the plot was made with them. */
+function colours(plot: Plot) {
+  return {
+    lines: Object.fromEntries(plot.opts.series.slice(1).map((s) => [s.label, s.stroke])),
+    axes: plot.opts.axes.map((a) => [a.stroke, a.grid?.stroke ?? null]),
+  };
+}
+
+const IN = (t: Record<string, string>) => ({
+  lines: {
+    Room: t['--primary-color'],
+    'Low band': t['--cb-action-heating'],
+    'High band': t['--cb-action-cooling'],
+    Apparent: t['--primary-color'],
+    Humidity: t['--secondary-text-color'],
+  },
+  axes: [
+    [t['--secondary-text-color'], t['--divider-color']],
+    [t['--secondary-text-color'], t['--divider-color']],
+    [t['--secondary-text-color'], null],
+  ],
+});
+
+const root = (el: ComfortBandHistoryChart) => el.shadowRoot!;
+const swatch = (el: ComfortBandHistoryChart, name: string) =>
+  Array.from(root(el).querySelectorAll('.legend > span'))
+    .find((s) => s.textContent!.includes(name))!
+    .querySelector<HTMLElement>('.swatch')!;
+const readout = (el: ComfortBandHistoryChart) =>
+  root(el).querySelector('.readout')!.textContent!.replace(/\s+/g, ' ').trim();
+
+describe('comfort-band-history-chart after a theme change (#100)', () => {
+  it('draws the plot again in the new theme’s colours, with the same data', async () => {
+    const { theme, tick } = await drawn();
+    expect(plots).toHaveLength(1);
+    expect(colours(plots[0]!)).toEqual(IN(LIGHT));
+    theme.now = DARK;
+    await tick();
+    expect(plots).toHaveLength(2);
+    expect(plots[0]!.destroy).toHaveBeenCalledTimes(1);
+    expect(colours(plots[1]!)).toEqual(IN(DARK));
+    expect(plots[1]!.data).toBe(plots[0]!.data);
+  });
+
+  it.each(Object.keys(LIGHT))('draws it again when %s alone changes', async (name) => {
+    const { theme, tick } = await drawn();
+    theme.now = { ...LIGHT, [name]: '#123456' };
+    await tick();
+    expect(plots).toHaveLength(2);
+  });
+
+  it('keeps the plot it has when the colours are the same', async () => {
+    const { tick } = await drawn();
+    await tick();
+    await tick();
+    expect(plots).toHaveLength(1);
+    expect(plots[0]!.destroy).not.toHaveBeenCalled();
+  });
+
+  it('gives the strip and its legend swatches the new theme’s colours', async () => {
+    const { el, theme, tick } = await drawn();
+    const light = {
+      heating: mixColor(LIGHT['--cb-action-heating']!, LIGHT['--primary-text-color']!, 0.3),
+      cooling: mixColor(LIGHT['--cb-action-cooling']!, LIGHT['--primary-text-color']!, 0.3),
+    };
+    expect(internals(el)._stripColors).toEqual(light);
+    theme.now = DARK;
+    await tick();
+    const dark = {
+      heating: mixColor(DARK['--cb-action-heating']!, DARK['--primary-text-color']!, 0.3),
+      cooling: mixColor(DARK['--cb-action-cooling']!, DARK['--primary-text-color']!, 0.3),
+    };
+    expect(internals(el)._stripColors).toEqual(dark);
+    expect(swatch(el, 'Heating').style.background).toBe(dark.heating);
+    expect(swatch(el, 'Cooling').style.background).toBe(dark.cooling);
+  });
+
+  it('draws the plot again in the new colours when history comes first', async () => {
+    const { el, theme, emit } = await drawn();
+    theme.now = DARK;
+    emit('21.8');
+    await el.updateComplete;
+    expect(plots).toHaveLength(2);
+    expect(plots[0]!.setData).not.toHaveBeenCalled();
+    expect(colours(plots[1]!)).toEqual(IN(DARK));
+    expect(readout(el)).toContain('Room 21.8°');
+  });
+
+  it('gives an update its data on the plot it has, in the same colours', async () => {
+    const { el, emit } = await drawn();
+    emit('21.8');
+    await el.updateComplete;
+    expect(plots).toHaveLength(1);
+    expect(plots[0]!.setData).toHaveBeenCalledTimes(1);
+  });
+
+  it('keeps a line hidden in the legend hidden', async () => {
+    const { el, theme, tick } = await drawn();
+    const toggle = Array.from(root(el).querySelectorAll<HTMLElement>('.legend .toggle')).find((t) =>
+      t.textContent!.includes('Humidity'),
+    )!;
+    toggle.click();
+    await el.updateComplete;
+    theme.now = DARK;
+    await tick();
+    const shown = Object.fromEntries(plots[1]!.opts.series.slice(1).map((s) => [s.label, s.show]));
+    expect(shown).toEqual({
+      Room: true,
+      'Low band': true,
+      'High band': true,
+      Apparent: true,
+      Humidity: false,
+    });
+  });
+
+  it('gives now’s values, the new plot pointing at no point', async () => {
+    const { el, theme, tick } = await drawn();
+    internals(el)._cursorIdx = 0;
+    await el.updateComplete;
+    expect(readout(el)).not.toMatch(/^Now/);
+    theme.now = DARK;
+    await tick();
+    expect(readout(el)).toMatch(/^Now · Room 21.3°/);
+  });
+});
