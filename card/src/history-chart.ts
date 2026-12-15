@@ -128,8 +128,7 @@ export class ComfortBandHistoryChart extends ComfortBandChartBase {
   @state() private _hours: number = HOURS_TO_SHOW;
   /** A range picked while a chart is drawn: it stays until the new
    *  range's history arrives, the readout saying it's loading. Not for a
-   *  change of entities (another room, or this room's lines changing):
-   *  that shows the loading message. */
+   *  change of entities: that shows the loading message. */
   @state() private _switching = false;
   /** The data point the pointer (or a tap) is on, from uPlot's cursor;
    *  null for none, when the readout gives the latest. */
@@ -289,8 +288,7 @@ export class ComfortBandHistoryChart extends ComfortBandChartBase {
     if (entities || (changed as Map<PropertyKey, unknown>).has('_hours')) {
       // Only a range pick alone keeps the chart drawn while it loads. Any
       // change of entities, with a range pick or after one, shows the
-      // loading message: another room, or this room's lines changing (a
-      // humidity sensor set up) (#34 review, #141).
+      // loading message (#34 review, #141).
       if (entities) this._switching = false;
       void this._subscribe();
     }
