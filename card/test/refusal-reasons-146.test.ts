@@ -11,7 +11,8 @@ import { cssRules } from './_css.js';
 import { mount, stubConnection, teardown } from './_fixture.js';
 
 // Why HA refused something (#146). HA's websocket library doesn't reject with
-// an `Error`: a refusal is a plain object, and a lost connection another one.
+// an `Error`: a refusal is a plain object, and a lost connection another one
+// (or, before HA 2026.11, sometimes only a number).
 
 vi.mock('uplot', async () => ({ default: (await import('./_uplot.js')).StandIn }));
 
@@ -43,7 +44,8 @@ describe('refusalWords', () => {
     ['a message that isn’t text', { message: { code: 3 } }, 'It failed.'],
     ['a lost connection with no words', { error: { code: 3 } }, 'It failed.'],
     ['an `error` that’s null', { error: null }, 'It failed.'],
-    ['a bare code', 3, 'It failed.'],
+    ['a lost connection’s code alone', 3, 'It failed: Connection lost'],
+    ['another code alone', 4, 'It failed.'],
     ['a bare string', 'nope', 'It failed.'],
     ['null', null, 'It failed.'],
     ['nothing', undefined, 'It failed.'],
@@ -283,11 +285,14 @@ describe.each(PLACES)('%s, refused', (_place, refuse, failed) => {
   });
 
   // A reason can name a profile: up to 64 characters, with no space to wrap at.
-  it('breaks a long name', async () => {
-    const node = await refuse(refused('W'.repeat(64)));
+  it('breaks a long name, at any width', async () => {
+    const reason = `Validation error: Profile '${'W'.repeat(64)}' already exists`;
+    const node = await refuse(refused(reason));
+    expect(node.textContent).toContain(reason);
     const host = (node.getRootNode() as ShadowRoot).host;
     const own = Array.from(node.classList, (c) => `.${c}`);
     const wraps = cssRules(host.localName)
+      .filter((r) => r.at === '')
       .flatMap((r) => r.selector.split(/,\s*/).map((selector) => ({ selector, body: r.body })))
       .filter((r) => own.some((c) => r.selector.endsWith(c)) && node.matches(r.selector))
       .flatMap((r) => r.body.split(/;\s*/))
