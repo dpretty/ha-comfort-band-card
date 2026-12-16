@@ -7,20 +7,17 @@ const UNKNOWN_COMMAND = 'unknown_command';
 /** How long until a command HA doesn't know yet is sent again. */
 export const ASK_AGAIN_MS = 5000;
 
-/** How many of those refusals in a row go untold, with something of HA's on
- *  screen already: about a minute's, for HA to start in. */
-export const UNTOLD = 12;
-
 /**
- * Keeps a subscription open until it's stopped, through a lost connection
- * and HA restarting (#151). Returns what stops it.
+ * Keeps a subscription open until it's stopped: it's asked for again each
+ * time the connection is back, and while HA is still starting (#151).
+ * Returns what stops it.
  *
- * HA's websocket library subscribes again by itself once it's back, but
- * tells no one if HA refuses. So `subscribe` turns that off
- * (`resubscribe: false`), and this asks afresh each time.
+ * HA's websocket library would ask again by itself once the connection is
+ * back, but tells no one if HA refuses. So `subscribe` turns that off
+ * (`resubscribe: false`).
  *
- * `refused` is told why HA refused. What HA doesn't know yet is asked for
- * again until it does, so `event` can follow a `refused`.
+ * `refused` is told why, each time HA refuses. What HA doesn't know yet is
+ * asked for again until it does, so `event` can follow a `refused`.
  */
 export function follow<T>(
   connection: HassConnection,
@@ -31,7 +28,6 @@ export function follow<T>(
   let current: symbol | null = null;
   let unsubscribe: UnsubscribeFunc | null = null;
   let again: ReturnType<typeof setTimeout> | undefined;
-  let untold = 0;
 
   const ask = async (): Promise<void> => {
     // Asked while the connection is down, an older library never sends it.
@@ -49,15 +45,10 @@ export function follow<T>(
         return;
       }
       unsubscribe = unsub;
-      untold = UNTOLD;
     } catch (err) {
       if (current !== mine) return;
       if ((err as { code?: unknown } | null | undefined)?.code === UNKNOWN_COMMAND) {
         again = setTimeout(ask, ASK_AGAIN_MS);
-        if (untold > 0) {
-          untold--;
-          return;
-        }
       }
       on.refused(err);
     }

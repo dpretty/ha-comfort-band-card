@@ -1,16 +1,17 @@
 import { afterEach, beforeEach, describe, it, expect, vi } from 'vitest';
 import '../src/history-chart.js';
 import '../src/tabs/schedule-tab.js';
-import { ASK_AGAIN_MS, UNTOLD } from '../src/follow.js';
+import { ASK_AGAIN_MS } from '../src/follow.js';
 import type { ComfortBandHistoryChart } from '../src/history-chart.js';
 import type { ComfortBandScheduleTab } from '../src/tabs/schedule-tab.js';
 import type { HassConnection, HomeAssistant } from '../src/types.js';
 import { teardown } from './_fixture.js';
 import { plots } from './_uplot.js';
 
-// History and the Schedule tab through HA restarting (#151). HA's websocket
-// library subscribes again by itself once it's back, but tells no one if HA
-// refuses, as it can while its integrations are still loading.
+// History and the Schedule tab while HA starts, and through a lost
+// connection (#151). HA refuses what its integrations will answer until
+// they've loaded. Its websocket library subscribes again by itself once the
+// connection is back, but tells no one if HA refuses that.
 
 vi.mock('uplot', async () => ({ default: (await import('./_uplot.js')).StandIn }));
 
@@ -56,6 +57,7 @@ interface Kept {
   again: boolean;
   id: number;
   answered: boolean;
+  closed: boolean;
   resolve: () => void;
   reject: (why: unknown) => void;
 }
@@ -68,7 +70,7 @@ interface Kept {
  * `older`, as 9.7.1: what's asked for while down is never sent, nor what's
  * lost unanswered refused, and it closes a number without checking whose
  * it is. Otherwise, as 9.9.0: it's sent once back, it's refused, and it
- * checks.
+ * checks. (What's closed while its own retry is unanswered is closed then.)
  */
 class Line {
   connected = true;
@@ -93,6 +95,8 @@ class Line {
       byItself,
       send: (event) => kept.event(event as never),
       accept: () => {
+        // Closed as it waited for this, the newer library closes it now.
+        if (kept.closed && !this.older) return;
         this.open.set(id, asked);
         kept.id = id;
         kept.answered = true;
@@ -114,12 +118,13 @@ class Line {
       let kept!: Kept;
       await new Promise<void>((resolve, reject) => {
         const again = options?.resubscribe !== false;
-        kept = { event, message, again, id: 0, answered: false, resolve, reject };
+        kept = { event, message, again, id: 0, answered: false, closed: false, resolve, reject };
         if (!this.connected) return;
         this._kept.add(kept);
         this._send(kept, false);
       });
       return () => {
+        kept.closed = true;
         const mine = this._kept.delete(kept);
         if (!this.connected || (!this.older && !mine)) return;
         if (!this.open.delete(kept.id)) this.strays.push(kept.id);
@@ -140,7 +145,10 @@ class Line {
     for (const kept of [...this._kept]) {
       if (kept.again) continue;
       this._kept.delete(kept);
-      if (!this.older && !kept.answered) kept.reject({ code: 3, message: 'Connection lost' });
+      if (!this.older && !kept.answered) {
+        const error = { code: 3, message: 'Connection lost' };
+        kept.reject({ type: 'result', success: false, error });
+      }
     }
     for (const f of [...this.listeners.disconnected]) f();
   }
@@ -301,18 +309,19 @@ describe.each(BOTH)('%s: through a lost connection (#151)', (_title, kind, older
     expect(kind.shows(el)).toBe(1);
   });
 
-  it('keeps what it shows while HA starts, and follows it once it can', async () => {
+  it('says why while HA starts, and follows it once it can', async () => {
     const { el, line } = await shown();
     line.down();
     line.up(UNKNOWN);
     await settle(el);
+    expect(words(el)).toContain(`${kind.failed}Unknown command.`);
+    expect(kind.shows(el)).toBe(-1);
     expect(line.asked).toHaveLength(2);
     await settle(el, ASK_AGAIN_MS - 1);
     expect(line.asked).toHaveLength(2);
     await settle(el, 1);
     expect(line.asked).toHaveLength(3);
-    expect(kind.shows(el)).toBe(0);
-    expect(words(el)).not.toContain(kind.failed);
+    expect(words(el)).toContain(`${kind.failed}Unknown command.`);
 
     line.answer = 'accept';
     await settle(el, ASK_AGAIN_MS);
@@ -321,45 +330,22 @@ describe.each(BOTH)('%s: through a lost connection (#151)', (_title, kind, older
     line.send(kind.event(1));
     await settle(el);
     expect(kind.shows(el)).toBe(1);
+    expect(words(el)).not.toContain(kind.failed);
     // It asks no more.
     await settle(el, 10 * ASK_AGAIN_MS);
     expect(line.asked).toHaveLength(4);
   });
 
-  it('says so after a minute, and still follows HA once it can', async () => {
-    const { el, line } = await shown();
-    line.down();
-    line.up(UNKNOWN);
-    await settle(el);
-    for (let i = 1; i < UNTOLD; i++) await settle(el, ASK_AGAIN_MS);
-    expect(line.asked).toHaveLength(1 + UNTOLD);
-    expect(kind.shows(el)).toBe(0);
+  it('asks for as long as HA doesn’t know, then says if HA refuses for good', async () => {
+    const { el, line } = await mount(UNKNOWN);
+    for (let i = 0; i < 100; i++) await settle(el, ASK_AGAIN_MS);
+    expect(line.asked).toHaveLength(101);
+    line.answer = GONE;
     await settle(el, ASK_AGAIN_MS);
-    expect(words(el)).toContain(`${kind.failed}Unknown command.`);
-    expect(kind.shows(el)).toBe(-1);
-    expect(UNTOLD * ASK_AGAIN_MS).toBe(60_000);
-
-    line.answer = 'accept';
-    await settle(el, ASK_AGAIN_MS);
-    expect(line.open.size).toBe(1);
-    line.send(kind.event(1));
-    await settle(el);
-    expect(kind.shows(el)).toBe(1);
-    expect(words(el)).not.toContain(kind.failed);
-  });
-
-  it('is as patient at the next restart', async () => {
-    const { el, line } = await shown();
-    for (let restart = 0; restart < 2; restart++) {
-      line.down();
-      line.up(UNKNOWN);
-      await settle(el);
-      for (let i = 1; i < UNTOLD; i++) await settle(el, ASK_AGAIN_MS);
-      expect(kind.shows(el)).toBe(0);
-      line.answer = 'accept';
-      await settle(el, ASK_AGAIN_MS);
-      expect(line.open.size).toBe(1);
-    }
+    expect(words(el)).toContain(`${kind.failed}Zone gone`);
+    expect(words(el)).not.toContain('Unknown command.');
+    await settle(el, 10 * ASK_AGAIN_MS);
+    expect(line.asked).toHaveLength(102);
   });
 
   it('says at once why HA refused for good, and asks again when it’s next back', async () => {
@@ -465,6 +451,9 @@ describe.each(BOTH)('%s: through a lost connection (#151)', (_title, kind, older
     line.answer = 'accept';
     kind.other(el);
     await settle(el);
+    // Not the last room's reason.
+    expect(words(el)).toContain(kind.loading);
+    expect(words(el)).not.toContain(kind.failed);
     await settle(el, 3 * ASK_AGAIN_MS);
     expect(line.asked).toHaveLength(3);
     expect(line.open.size).toBe(1);
@@ -524,7 +513,6 @@ describe.each(BOTH)('%s: through a lost connection (#151)', (_title, kind, older
       await settle(el);
       expect(line.asked).toHaveLength(2);
       expect(line.open.size).toBe(1);
-      expect(line.listening).toBe(2);
     });
   });
 });
@@ -592,7 +580,8 @@ describe('comfort-band-history-chart', () => {
 });
 
 describe('comfort-band-schedule-tab', () => {
-  it('keeps an open form, and what’s typed in it, through a restart', async () => {
+  /** A form open on the first list, with 10:30 typed. */
+  async function typing() {
     const line = new Line(false);
     const el = KINDS[1].make(makeHass(line.connection)) as ComfortBandScheduleTab;
     document.body.append(el);
@@ -609,12 +598,22 @@ describe('comfort-band-schedule-tab', () => {
     const at = form.shadowRoot!.querySelector<HTMLInputElement>('input[name="at"]')!;
     at.value = '10:30';
     at.dispatchEvent(new Event('input', { bubbles: true }));
+    const save = async () => {
+      form.shadowRoot!.querySelector<HTMLButtonElement>('button.primary')!.click();
+      await settle(el);
+      const sent = vi.mocked(el.hass!.callService).mock.calls[0][2] as {
+        transitions: Array<{ at: string }>;
+      };
+      return sent.transitions.map((t) => t.at);
+    };
+    return { el, line, form, at, save };
+  }
 
+  it('keeps an open form, and what’s typed in it, as HA starts', async () => {
+    const { el, line, form, at, save } = await typing();
     line.down();
     line.up(UNKNOWN);
     await settle(el);
-    // Past the minute, too.
-    for (let i = 0; i <= UNTOLD; i++) await settle(el, ASK_AGAIN_MS);
     line.answer = 'accept';
     await settle(el, ASK_AGAIN_MS);
     line.send(KINDS[1].event(1));
@@ -623,12 +622,16 @@ describe('comfort-band-schedule-tab', () => {
     expect(at.isConnected).toBe(true);
     expect(at.value).toBe('10:30');
 
-    form.shadowRoot!.querySelector<HTMLButtonElement>('button.primary')!.click();
-    await settle(el);
-    const sent = vi.mocked(el.hass!.callService).mock.calls[0][2] as {
-      transitions: Array<{ at: string }>;
-    };
     // To the list HA has now.
-    expect(sent.transitions.map((t) => t.at)).toEqual(['07:45', '10:30']);
+    expect(await save()).toEqual(['07:45', '10:30']);
+  });
+
+  it('keeps the list for a form saved while HA refuses to send it', async () => {
+    const { el, line, save } = await typing();
+    line.down();
+    line.up(GONE);
+    await settle(el);
+    expect(await save()).toEqual(['06:15', '10:30']);
+    expect(words(el)).toContain('Failed to load schedule: Zone gone');
   });
 });

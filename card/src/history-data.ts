@@ -92,7 +92,8 @@ export async function subscribeHistory(
         // dump — protocol-unlikely but not impossible) would drive the
         // chart into its "No history available" empty state before the
         // real data arrives. Skipping the callback here leaves the
-        // chart in its loading state until the first non-empty event.
+        // chart loading, or saying why HA refused before, until the
+        // first non-empty event.
         if (Object.keys(merged).length > 0) {
           callback(merged);
         }
