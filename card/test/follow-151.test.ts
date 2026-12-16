@@ -11,7 +11,8 @@ import { plots } from './_uplot.js';
 // History and the Schedule tab while HA starts, and through a lost
 // connection (#151). HA refuses what its integrations will answer until
 // they've loaded. Its websocket library subscribes again by itself once the
-// connection is back, but tells no one if HA refuses that.
+// connection is back, but if HA then refuses what it had accepted, no one's
+// told.
 
 vi.mock('uplot', async () => ({ default: (await import('./_uplot.js')).StandIn }));
 
@@ -33,6 +34,10 @@ afterEach(() => {
   vi.useRealTimers();
   vi.unstubAllGlobals();
   plots.length = 0;
+});
+
+it('waits 5 seconds to ask again', () => {
+  expect(ASK_AGAIN_MS).toBe(5000);
 });
 
 type Refusal = { code: string; message: string };
@@ -124,6 +129,9 @@ class Line {
         this._send(kept, false);
       });
       return () => {
+        // The older one forgets only what it closes: closed while down, it
+        // subscribes again for it once back.
+        if (this.older && !this.connected) return;
         kept.closed = true;
         const mine = this._kept.delete(kept);
         if (!this.connected || (!this.older && !mine)) return;
@@ -431,16 +439,28 @@ describe.each(BOTH)('%s: through a lost connection (#151)', (_title, kind, older
     expect(line.asked).toHaveLength(4);
   });
 
-  it('says nothing of a refusal of what it no longer asks for', async () => {
+  it.each([
+    ['for good', GONE],
+    ['while it starts', UNKNOWN],
+  ])('drops a refusal, %s, of what it no longer asks for', async (_when, why) => {
     const { el, line } = await mount('hold');
     const first = line.last;
     kind.other(el);
     await settle(el);
     expect(line.asked).toHaveLength(2);
-    first.refuse(GONE);
+    first.refuse(why);
     await settle(el);
     expect(words(el)).not.toContain(kind.failed);
     expect(words(el)).toContain(kind.loading);
+    await settle(el, 3 * ASK_AGAIN_MS);
+    expect(line.asked).toHaveLength(2);
+  });
+
+  it('says it failed when HA gives no reason', async () => {
+    const { el, line } = await mount('hold');
+    line.last.refuse(undefined as never);
+    await settle(el);
+    expect(words(el)).toContain(`${kind.failed.slice(0, -2)}.`);
   });
 
   it('is refused, then asks for another room once only', async () => {

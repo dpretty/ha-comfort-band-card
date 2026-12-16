@@ -13,8 +13,8 @@ export const ASK_AGAIN_MS = 5000;
  * Returns what stops it.
  *
  * HA's websocket library would ask again by itself once the connection is
- * back, but tells no one if HA refuses. So `subscribe` turns that off
- * (`resubscribe: false`).
+ * back, but if HA then refuses what it had accepted, no one's told. So
+ * `subscribe` turns that off (`resubscribe: false`).
  *
  * `refused` is told why, each time HA refuses. What HA doesn't know yet is
  * asked for again until it does, so `event` can follow a `refused`.
