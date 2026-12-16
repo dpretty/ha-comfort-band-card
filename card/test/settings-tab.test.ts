@@ -1951,19 +1951,14 @@ describe('comfort-band-settings-tab errors', () => {
   });
 
   // HA's frontend rejects with an object, not an Error.
-  it.each([
-    ['a refusal', { code: 'invalid', message: 'Too high' }, 'Too high'],
-    [
-      'a lost connection',
-      { type: 'result', success: false, error: { code: 3, message: 'Connection lost' } },
-      'Connection lost',
-    ],
-  ])('shows HA’s own message for %s', async (_what, reason, shown) => {
-    const hass = makeHass({ callServiceImpl: vi.fn().mockRejectedValueOnce(reason) });
+  it('shows HA’s own message', async () => {
+    const hass = makeHass({
+      callServiceImpl: vi.fn().mockRejectedValueOnce({ code: 'invalid', message: 'Too high' }),
+    });
     const el = await settingsTab(hass, 'fan');
     toggle(el, 'fanControlEnabled').click();
     await flush(el);
-    expect(alert(el)!.textContent).toBe(shown);
+    expect(alert(el)!.textContent).toBe('That setting couldn’t be changed: Too high');
   });
 
   it('says something even with no message', async () => {

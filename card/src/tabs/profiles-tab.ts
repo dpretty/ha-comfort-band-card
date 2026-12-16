@@ -43,7 +43,7 @@ import {
   cloneProfile,
   createProfile,
   deleteProfile,
-  refusalReason,
+  refusalWords,
   renameProfile,
   setProfile,
 } from '../services.js';
@@ -546,7 +546,7 @@ export class ComfortBandProfilesTab extends LitElement {
       this._error = null;
       this._restoreFocusAfterDialog();
     } catch (err) {
-      this._error = refusalReason(err, 'Failed to save profile.');
+      this._error = refusalWords('Failed to save profile', err);
     } finally {
       this._busy = false;
     }
@@ -567,7 +567,7 @@ export class ComfortBandProfilesTab extends LitElement {
       // falls through to no-op if the row's overflow button is gone.
       this._restoreFocusAfterDialog();
     } catch (err) {
-      this._error = refusalReason(err, 'Failed to delete profile.');
+      this._error = refusalWords('Failed to delete profile', err);
     } finally {
       this._busy = false;
     }

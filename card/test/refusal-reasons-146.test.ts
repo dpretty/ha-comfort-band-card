@@ -3,7 +3,9 @@ import '../src/history-chart.js';
 import '../src/tabs/profiles-tab.js';
 import '../src/tabs/schedule-tab.js';
 import '../src/tabs/settings-tab.js';
-import { refusalReason } from '../src/services.js';
+import type { ComfortBandProfilesTab } from '../src/tabs/profiles-tab.js';
+import { refusalWords } from '../src/services.js';
+import type { ZoneEntities } from '../src/helpers.js';
 import type { HassConnection, HomeAssistant, ProfileSchedule } from '../src/types.js';
 import { cssRules } from './_css.js';
 import { mount, stubConnection, teardown } from './_fixture.js';
@@ -32,21 +34,21 @@ afterEach(() => {
 const refused = (message: string) => ({ code: 'home_assistant_error', message });
 const LOST = { type: 'result', success: false, error: { code: 3, message: 'Connection lost' } };
 
-describe('refusalReason', () => {
+describe('refusalWords', () => {
   it.each<[string, unknown, string]>([
-    ['a refusal', refused('Zone gym does not exist'), 'Zone gym does not exist'],
-    ['a lost connection', LOST, 'Connection lost'],
-    ['an Error', new Error('Pre-check failed'), 'Pre-check failed'],
-    ['a refusal with no words', refused(''), 'It didn’t work.'],
-    ['a message that isn’t text', { message: { code: 3 } }, 'It didn’t work.'],
-    ['a lost connection with no words', { error: { code: 3 } }, 'It didn’t work.'],
-    ['an `error` that’s null', { error: null }, 'It didn’t work.'],
-    ['a bare code', 3, 'It didn’t work.'],
-    ['a bare string', 'nope', 'It didn’t work.'],
-    ['null', null, 'It didn’t work.'],
-    ['nothing', undefined, 'It didn’t work.'],
+    ['a refusal', refused('Zone gym does not exist'), 'It failed: Zone gym does not exist'],
+    ['a lost connection', LOST, 'It failed: Connection lost'],
+    ['an Error', new Error('Pre-check failed'), 'It failed: Pre-check failed'],
+    ['a refusal with no words', refused(''), 'It failed.'],
+    ['a message that isn’t text', { message: { code: 3 } }, 'It failed.'],
+    ['a lost connection with no words', { error: { code: 3 } }, 'It failed.'],
+    ['an `error` that’s null', { error: null }, 'It failed.'],
+    ['a bare code', 3, 'It failed.'],
+    ['a bare string', 'nope', 'It failed.'],
+    ['null', null, 'It failed.'],
+    ['nothing', undefined, 'It failed.'],
   ])('reads %s', (_what, err, words) => {
-    expect(refusalReason(err, 'It didn’t work.')).toBe(words);
+    expect(refusalWords('It failed', err)).toBe(words);
   });
 });
 
@@ -123,12 +125,44 @@ const press = async (
   await settle(el);
 };
 
-const words = (el: HTMLElement, selector: string) =>
-  Array.from(el.shadowRoot!.querySelectorAll(selector)).map((n) => n.textContent!.trim());
+/** The message shown: the only one there. */
+function message(el: HTMLElement, selector: string): HTMLElement {
+  const found = el.shadowRoot!.querySelectorAll<HTMLElement>(selector);
+  expect(found).toHaveLength(1);
+  return found[0]!;
+}
 
-/** Each place that says why HA refused: what to do there, refused for
- *  `reason`, giving the words shown; and its own words for no reason. */
-const PLACES: Array<[string, (reason: unknown) => Promise<string[]>, string]> = [
+/** A call HA refuses for `reason`, on the Profiles tab: `go` gets there. */
+async function refusedProfile(
+  reason: unknown,
+  go: (el: ComfortBandProfilesTab) => Promise<void>,
+): Promise<HTMLElement> {
+  const hass = makeHass({ callService: vi.fn().mockRejectedValue(reason) });
+  const el = await mount('comfort-band-profiles-tab', { hass });
+  await go(el);
+  expect(hass.callService).toHaveBeenCalledOnce();
+  return message(el, '[role="alert"]');
+}
+
+/** Picks `item` from the away profile's menu. */
+async function pick(el: ComfortBandProfilesTab, item: string): Promise<void> {
+  await press(el, 'li[data-profile="away"] .overflow');
+  Array.from(el.shadowRoot!.querySelectorAll<HTMLButtonElement>('.menu button'))
+    .find((b) => b.textContent!.trim() === item)!
+    .click();
+  await settle(el);
+}
+
+async function saveAs(el: ComfortBandProfilesTab, name: string): Promise<void> {
+  el.shadowRoot!.querySelector('profile-edit-dialog')!.dispatchEvent(
+    new CustomEvent('dialog-save', { detail: { name, description: '' } }),
+  );
+  await settle(el);
+}
+
+/** Each place that says why HA refused: the action there, refused for
+ *  `reason`, giving the message shown; and what it says failed. */
+const PLACES: Array<[string, (reason: unknown) => Promise<HTMLElement>, string]> = [
   [
     'loading the history',
     async (reason) => {
@@ -137,9 +171,9 @@ const PLACES: Array<[string, (reason: unknown) => Promise<string[]>, string]> = 
         roomEntity: 'sensor.gym_room_temperature',
       });
       await settle(el);
-      return words(el, '.status');
+      return message(el, '.status');
     },
-    'Failed to load history.',
+    'Failed to load history',
   ],
   [
     'loading a schedule',
@@ -149,9 +183,9 @@ const PLACES: Array<[string, (reason: unknown) => Promise<string[]>, string]> = 
         zone: 'gym',
       });
       await settle(el);
-      return words(el, '[role="alert"]');
+      return message(el, '[role="alert"]');
     },
-    'Failed to subscribe.',
+    'Failed to load schedule',
   ],
   [
     'saving a schedule',
@@ -166,68 +200,98 @@ const PLACES: Array<[string, (reason: unknown) => Promise<string[]>, string]> = 
       await press(el, 'li.row button.danger');
       await press(el, 'li.row.confirm button.danger');
       expect(hass.callService).toHaveBeenCalledOnce();
-      return words(el, '[role="alert"]');
+      return message(el, '[role="alert"]');
     },
-    'Failed to save schedule.',
+    'Failed to save schedule',
   ],
   [
-    'saving a profile',
-    async (reason) => {
-      const hass = makeHass({ callService: vi.fn().mockRejectedValue(reason) });
-      const el = await mount('comfort-band-profiles-tab', { hass });
-      await press(el, '.new-profile');
-      el.shadowRoot!.querySelector('profile-edit-dialog')!.dispatchEvent(
-        new CustomEvent('dialog-save', { detail: { name: 'weekend', description: '' } }),
-      );
-      await settle(el);
-      expect(hass.callService).toHaveBeenCalledOnce();
-      return words(el, '[role="alert"]');
-    },
-    'Failed to save profile.',
+    'adding a profile',
+    (reason) =>
+      refusedProfile(reason, async (el) => {
+        await press(el, '.new-profile');
+        await saveAs(el, 'weekend');
+      }),
+    'Failed to save profile',
+  ],
+  [
+    'cloning a profile',
+    (reason) =>
+      refusedProfile(reason, async (el) => {
+        await pick(el, 'Clone');
+        await saveAs(el, 'weekend');
+      }),
+    'Failed to save profile',
+  ],
+  [
+    'renaming a profile',
+    (reason) =>
+      refusedProfile(reason, async (el) => {
+        await pick(el, 'Rename');
+        await saveAs(el, 'weekend');
+      }),
+    'Failed to save profile',
   ],
   [
     'deleting a profile',
+    (reason) =>
+      refusedProfile(reason, async (el) => {
+        await pick(el, 'Delete');
+        await press(el, '.confirm-actions .danger');
+      }),
+    'Failed to delete profile',
+  ],
+  [
+    'changing a setting',
     async (reason) => {
+      const id = 'switch.gym_fan_control_enabled';
       const hass = makeHass({ callService: vi.fn().mockRejectedValue(reason) });
-      const el = await mount('comfort-band-profiles-tab', { hass });
-      await press(el, 'li[data-profile="away"] .overflow');
-      const item = Array.from(
-        el.shadowRoot!.querySelectorAll<HTMLButtonElement>('.menu button'),
-      ).find((b) => b.textContent!.trim() === 'Delete')!;
-      item.click();
-      await settle(el);
-      await press(el, '.confirm-actions .danger');
+      hass.states[id] = {
+        entity_id: id,
+        state: 'off',
+        attributes: {},
+        last_changed: '',
+        last_updated: '',
+      };
+      const el = await mount('comfort-band-settings-tab', {
+        hass,
+        entities: { fanControlEnabled: id } as ZoneEntities,
+        section: 'fan',
+      });
+      await press(el, 'button[role="switch"]');
       expect(hass.callService).toHaveBeenCalledOnce();
-      return words(el, '[role="alert"]');
+      return message(el, '[role="alert"]');
     },
-    'Failed to delete profile.',
+    'That setting couldn’t be changed',
   ],
 ];
 
-describe.each(PLACES)('%s, refused', (_place, refuse, otherwise) => {
-  it('shows HA’s reason', async () => {
-    expect(await refuse(refused('Zone gym does not exist'))).toEqual(['Zone gym does not exist']);
+describe.each(PLACES)('%s, refused', (_place, refuse, failed) => {
+  const shown = async (reason: unknown) => (await refuse(reason)).textContent!.trim();
+
+  it('says what failed, and HA’s reason', async () => {
+    expect(await shown(refused('Zone gym does not exist'))).toBe(
+      `${failed}: Zone gym does not exist`,
+    );
   });
 
   it('says the connection was lost', async () => {
-    expect(await refuse(LOST)).toEqual(['Connection lost']);
+    expect(await shown(LOST)).toBe(`${failed}: Connection lost`);
   });
 
-  it('says it failed when HA gives no reason', async () => {
-    expect(await refuse(refused(''))).toEqual([otherwise]);
+  it('says only what failed when HA gives no reason', async () => {
+    expect(await shown(refused(''))).toBe(`${failed}.`);
   });
-});
 
-// HA's reason can name a profile: up to 64 characters, with no space to wrap at.
-it.each([
-  ['comfort-band-history-chart', '.status'],
-  ['comfort-band-schedule-tab', '.error'],
-  ['comfort-band-profiles-tab', '.error'],
-  ['comfort-band-settings-tab', '.error'],
-])('%s breaks a long name in a reason', (tag, message) => {
-  const wraps = cssRules(tag)
-    .filter((r) => r.selector.split(/,\s*/).includes(message))
-    .flatMap((r) => r.body.split(/;\s*/))
-    .filter((d) => /^(overflow-wrap|word-wrap|word-break|white-space)\b/.test(d));
-  expect(wraps).toEqual(['overflow-wrap: anywhere']);
+  // A reason can name a profile: up to 64 characters, with no space to wrap at.
+  it('breaks a long name', async () => {
+    const node = await refuse(refused('W'.repeat(64)));
+    const host = (node.getRootNode() as ShadowRoot).host;
+    const own = Array.from(node.classList, (c) => `.${c}`);
+    const wraps = cssRules(host.localName)
+      .flatMap((r) => r.selector.split(/,\s*/).map((selector) => ({ selector, body: r.body })))
+      .filter((r) => own.some((c) => r.selector.endsWith(c)) && node.matches(r.selector))
+      .flatMap((r) => r.body.split(/;\s*/))
+      .filter((d) => /^(overflow-wrap|word-wrap|word-break|white-space)\b/.test(d));
+    expect(wraps).toEqual(['overflow-wrap: anywhere']);
+  });
 });

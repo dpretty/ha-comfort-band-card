@@ -21,7 +21,7 @@
 import { LitElement, html, css, nothing, type TemplateResult } from 'lit';
 import { customElement, property, state } from 'lit/decorators.js';
 import { readHumiditySensor, type ZoneEntities } from '../helpers.js';
-import { refusalReason } from '../services.js';
+import { refusalWords } from '../services.js';
 import type { HassEntity, HomeAssistant } from '../types.js';
 import { tokens } from '../styles.js';
 import { readPeak, readReadiness, readRoomSource, type StatusRow } from '../diagnostics.js';
@@ -623,7 +623,7 @@ export class ComfortBandSettingsTab extends LitElement {
         (err: unknown) => {
           this._error = {
             entityId,
-            message: refusalReason(err, 'That setting couldn’t be changed.'),
+            message: refusalWords('That setting couldn’t be changed', err),
           };
           if (current()) this._drop(entityId);
         },

@@ -1430,10 +1430,10 @@ function Er(e, t, n) {
 const Ut = "comfort_band";
 function Ei(e, t) {
   var i;
-  const n = e;
+  const n = t;
   for (const o of [n == null ? void 0 : n.message, (i = n == null ? void 0 : n.error) == null ? void 0 : i.message])
-    if (typeof o == "string" && o) return o;
-  return t;
+    if (typeof o == "string" && o) return `${e}: ${o}`;
+  return `${e}.`;
 }
 function Cu(e, t, n) {
   return e.connection.subscribeMessage(
@@ -3165,7 +3165,7 @@ let We = class extends Ae {
       this._unsub = i;
     } catch (i) {
       if (e !== this._subscribeGen) return;
-      this._error = Ei(i, "Failed to subscribe."), this._loading = !1;
+      this._error = Ei("Failed to load schedule", i), this._loading = !1;
     }
   }
   _unsubscribe() {
@@ -3220,7 +3220,7 @@ let We = class extends Ae {
         transitions: e
       });
     } catch (n) {
-      this._transitions === e && (this._transitions = t), this._error = Ei(n, "Failed to save schedule.");
+      this._transitions === e && (this._transitions = t), this._error = Ei("Failed to save schedule", n);
     }
   }
   render() {
@@ -3876,7 +3876,7 @@ let kn = class extends Ae {
       (c) => {
         this._error = {
           entityId: e,
-          message: Ei(c, "That setting couldn’t be changed.")
+          message: Ei("That setting couldn’t be changed", c)
         }, r() && this._drop(e);
       }
     );
@@ -4644,7 +4644,7 @@ let Xt = class extends Ae {
           return;
         this._mode = "list", this._target = null, this._error = null, this._restoreFocusAfterDialog();
       } catch (s) {
-        this._error = Ei(s, "Failed to save profile.");
+        this._error = Ei("Failed to save profile", s);
       } finally {
         this._busy = !1;
       }
@@ -4655,7 +4655,7 @@ let Xt = class extends Ae {
       try {
         await zu(this.hass, { name: e }), this._mode = "list", this._target = null, this._error = null, this._restoreFocusAfterDialog();
       } catch (t) {
-        this._error = Ei(t, "Failed to delete profile.");
+        this._error = Ei("Failed to delete profile", t);
       } finally {
         this._busy = !1;
       }
@@ -7812,7 +7812,7 @@ let lt = class extends Tn {
       this._unsubscribe = n;
     } catch (n) {
       if (e !== this._fetchGen) return;
-      this._error = Ei(n, "Failed to load history."), this._loading = !1, this._data = null, this._destroyPlot();
+      this._error = Ei("Failed to load history", n), this._loading = !1, this._data = null, this._destroyPlot();
     }
   }
   /** Map a legend label to its uPlot series index. Returns -1 when the

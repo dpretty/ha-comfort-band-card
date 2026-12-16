@@ -226,7 +226,7 @@ describe('comfort-band-schedule-tab across a change of active profile', () => {
     await settle(el);
     fail();
     await settle(el);
-    expect(text(root(el).querySelector('.error'))).toBe('Failed');
+    expect(text(root(el).querySelector('.error'))).toBe('Failed to save schedule: Failed');
     // Shown again, before away's next answer: still away's list.
     el.remove();
     document.body.appendChild(el);
@@ -416,7 +416,9 @@ describe('comfort-band-schedule-tab header', () => {
     const { hass } = setup(select('home'), { home: HOME }, ['away']);
     const el = await tab(hass);
     await switchTo(el, select('away'));
-    expect(text(root(el).querySelector('.error'))).toBe("Profile 'away' does not exist");
+    expect(text(root(el).querySelector('.error'))).toBe(
+      "Failed to load schedule: Profile 'away' does not exist",
+    );
     expect(root(el).querySelector('.header')).toBeNull();
   });
 });
