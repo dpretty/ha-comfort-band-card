@@ -35,7 +35,8 @@ type Listener = (event: { schedule: ProfileSchedule | null }) => void;
 function setup(list: Transition[] = HOME) {
   const calls: Call[] = [];
   let listener: Listener;
-  const send = (next: Transition[]) => listener({ schedule: { baseline: next, current: next } });
+  const send = (next: Transition[] | null) =>
+    listener({ schedule: next && { baseline: next, current: next } });
   const hass: HomeAssistant = {
     states: {},
     devices: {},
@@ -267,6 +268,30 @@ describe('comfort-band-schedule-tab, what a refused save goes back to', () => {
     expect(rows(el)).toEqual(['06:00']);
   });
 
+  it('keeps a save HA accepted while the one refused was waiting', async () => {
+    const { hass, calls } = setup();
+    const el = await editing(hass);
+    await remove(el, '12:00');
+    await remove(el, '22:00');
+    calls[0]!.accept();
+    await settle(el);
+    calls[1]!.refuse();
+    await settle(el);
+    expect(rows(el)).toEqual(['06:00', '22:00']);
+  });
+
+  it('is nothing once HA has sent that there’s no schedule', async () => {
+    const { hass, calls, send } = setup();
+    const el = await editing(hass);
+    send(null);
+    await settle(el);
+    await press(el, '+ Add a change');
+    await fromForm(el, 'dialog-save', { transition: NEW });
+    calls[0]!.refuse();
+    await settle(el);
+    expect(rows(el)).toEqual([]);
+  });
+
   it('is what HA sent, over a save it answers after', async () => {
     const { hass, calls, send } = setup();
     const el = await editing(hass);
@@ -278,6 +303,19 @@ describe('comfort-band-schedule-tab, what a refused save goes back to', () => {
     calls[1]!.refuse();
     await settle(el);
     expect(rows(el)).toEqual(['06:00', '09:00', '22:00']);
+  });
+});
+
+describe('comfort-band-schedule-tab after a refused save, as HA updates', () => {
+  it('keeps the notice', async () => {
+    const { hass, calls } = setup();
+    const el = await editing(hass);
+    await remove(el, '12:00');
+    calls[0]!.refuse();
+    await settle(el);
+    el.hass = { ...hass };
+    await settle(el);
+    expect(text(notice(el))).toBe(FAILED);
   });
 });
 
@@ -336,6 +374,54 @@ describe('comfort-band-schedule-tab with a save still waiting', () => {
     await settle(el);
     expect(question(el)).toBeNull();
     expect(rows(el)).toEqual(['06:00', '12:00', '22:00']);
+    expect(text(notice(el))).toBe(FAILED);
+    expect(root(el).activeElement).toBe(notice(el));
+  });
+
+  it('puts a delete question away with nothing to put back', async () => {
+    const { hass, calls } = setup();
+    const el = await editing(hass);
+    await remove(el, '12:00');
+    await remove(el, '22:00');
+    await press(el, 'Delete', '06:00');
+    calls[0]!.refuse();
+    await settle(el);
+    expect(rows(el)).toEqual(['06:00']);
+    expect(question(el)).toBeNull();
+    expect(root(el).activeElement).toBe(notice(el));
+  });
+
+  it('keeps a delete question up as the save is accepted', async () => {
+    const { hass, calls } = setup();
+    const el = await editing(hass);
+    await remove(el, '12:00');
+    await press(el, 'Delete', '22:00');
+    calls[0]!.accept();
+    await settle(el);
+    expect(question(el)).not.toBeNull();
+    expect(notice(el)).toBeNull();
+  });
+
+  it('moves focus to the notice, not the row, as a second form closes', async () => {
+    const { hass, calls } = setup();
+    const el = await editing(hass);
+    await press(el, 'Edit', '12:00');
+    await fromForm(el, 'dialog-save', { transition: NEW });
+    await press(el, 'Edit', '06:00');
+    calls[0]!.refuse();
+    await settle(el);
+    await fromForm(el, 'dialog-cancel');
+    expect(text(notice(el))).toBe(FAILED);
+    expect(root(el).activeElement).toBe(notice(el));
+  });
+
+  it('moves focus to the notice after Done', async () => {
+    const { hass, calls } = setup();
+    const el = await editing(hass);
+    await remove(el, '12:00');
+    await press(el, 'Done');
+    calls[0]!.refuse();
+    await settle(el);
     expect(text(notice(el))).toBe(FAILED);
     expect(root(el).activeElement).toBe(notice(el));
   });

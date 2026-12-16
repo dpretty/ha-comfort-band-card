@@ -129,8 +129,9 @@ export class ComfortBandScheduleTab extends LitElement {
    *  the new one's list (#49). */
   @state() private _listZone = '';
   /** Why a change wasn't saved: the active profile (#46), or the tab's room
-   *  (#49), changed while it was being made, or HA refused it (#148). Cleared
-   *  when the next change starts, or the profile or room changes again. */
+   *  (#49), changed while it was being made, or its save failed (#148).
+   *  Cleared when the next change starts, or the profile or room changes
+   *  again. */
   @state() private _profileNotice: string | null = null;
   /** Whether the notice takes focus once it's on screen. */
   private _focusNotice = false;
@@ -147,8 +148,8 @@ export class ComfortBandScheduleTab extends LitElement {
   @state() private _editing: Transition | null = null;
   /** `at` of the row currently showing the inline delete-confirm UI. Cleared
    *  by Cancel, by Confirm (before the write), by Done, by a change of
-   *  profile or room (`_dropChange`), or automatically in `willUpdate` when a remote
-   *  write echoes back without the targeted row. */
+   *  profile or room (`_dropChange`), by a failed save, or automatically in
+   *  `willUpdate` when a remote write echoes back without the targeted row. */
   @state() private _confirmingDeleteAt: string | null = null;
   /** The Add form's starting values, built once when Add is pressed. The
    *  form starts over whenever it's given a new object, so one built on each
