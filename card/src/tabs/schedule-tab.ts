@@ -129,13 +129,16 @@ export class ComfortBandScheduleTab extends LitElement {
    *  the new one's list (#49). */
   @state() private _listZone = '';
   /** Why a change wasn't saved: the active profile (#46), or the tab's room
-   *  (#49), changed while it was being made. Cleared when the next change
-   *  starts, or the profile or room changes again. */
+   *  (#49), changed while it was being made, or HA refused it (#148). Cleared
+   *  when the next change starts, or the profile or room changes again. */
   @state() private _profileNotice: string | null = null;
   /** Whether the notice takes focus once it's on screen. */
   private _focusNotice = false;
   @state() private _transitions: Transition[] = [];
+  /** The list as HA last sent it, put back when a save fails. */
+  private _sent: Transition[] = [];
   @state() private _loading = false;
+  /** Why the schedule couldn't be loaded, shown in its place. */
   @state() private _error: string | null = null;
   @state() private _mode: Mode = 'list';
   @state() private _editing: Transition | null = null;
@@ -534,9 +537,8 @@ export class ComfortBandScheduleTab extends LitElement {
         // write, but the WS payload type is `Transition[]` with no order
         // guarantee, and the list view below renders straight from this
         // array.
-        this._transitions = schedule?.baseline
-          ? [...schedule.baseline].sort(compareTransitions)
-          : [];
+        this._sent = schedule?.baseline ? [...schedule.baseline].sort(compareTransitions) : [];
+        this._transitions = this._sent;
         this._loading = false;
       });
       if (gen !== this._subscribeGen) {
@@ -758,10 +760,7 @@ export class ComfortBandScheduleTab extends LitElement {
     // Apply the optimistic update BEFORE the await so a rapidly-fired
     // second call reads the post-write state rather than the stale
     // pre-write snapshot. The subscription will echo the persisted (and
-    // normalised) state right after; on failure the catch restores via
-    // `_error` and the next echo will overwrite `_transitions` back to
-    // the server's authoritative copy.
-    const previous = this._transitions;
+    // normalised) state right after.
     this._transitions = transitions;
     try {
       await setSchedule(this.hass, {
@@ -772,8 +771,12 @@ export class ComfortBandScheduleTab extends LitElement {
     } catch (err) {
       // Put back only if nothing has replaced it since: another profile's
       // or room's list, or HA's own answer, is the list to keep (#46 review).
-      if (this._transitions === transitions) this._transitions = previous;
-      this._error = refusalWords('Failed to save schedule', err);
+      // HA's list, not the one before this change: that can hold an earlier
+      // change that failed too (#148).
+      if (this._transitions === transitions) this._transitions = this._sent;
+      this._profileNotice = refusalWords('Failed to save schedule', err);
+      this._focusTrigger = null;
+      this._focusNotice = true;
     }
   }
 
@@ -794,9 +797,11 @@ export class ComfortBandScheduleTab extends LitElement {
     }
 
     const inForce = this._listInForce();
+    // A save can fail while another change is being made: its notice waits
+    // until the form, or the delete question, has gone (#148).
     return html`
       ${this._renderHeader()}
-      ${this._profileNotice
+      ${this._profileNotice && this._confirmingDeleteAt === null
         ? html`<div class="profile-notice" role="status" tabindex="-1">${this._profileNotice}</div>`
         : nothing}
       ${this._renderNow()}

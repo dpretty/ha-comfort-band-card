@@ -226,17 +226,12 @@ describe('comfort-band-schedule-tab across a change of active profile', () => {
     await settle(el);
     fail();
     await settle(el);
-    expect(text(root(el).querySelector('.error'))).toBe('Failed to save schedule: Failed');
-    // Shown again, before away's next answer: still away's list.
-    el.remove();
-    document.body.appendChild(el);
-    await settle(el);
+    expect(notice(el)).toBe('Failed to save schedule: Failed');
     expect(rows(el)).toEqual(['00:00']);
     expect(text(root(el).querySelector('.header'))).toBe('Schedule: away');
   });
 
-  // Shown again before HA answers, the tab shows the list as it was.
-  it('puts a failed save’s list back where nothing has replaced it', async () => {
+  it('puts the list back after a failed save where nothing has replaced it', async () => {
     const { hass, answer } = setup(select('home'), {});
     hass.callService = vi.fn().mockRejectedValue(new Error('Failed'));
     const el = await tab(hass);
@@ -246,9 +241,6 @@ describe('comfort-band-schedule-tab across a change of active profile', () => {
     row(el, '06:00').querySelector<HTMLButtonElement>('button.danger')!.click();
     await el.updateComplete;
     button(el, 'Delete').click();
-    await settle(el);
-    el.remove();
-    document.body.appendChild(el);
     await settle(el);
     expect(rows(el)).toEqual(['06:00', '22:00']);
   });
