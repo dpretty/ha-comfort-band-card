@@ -286,6 +286,23 @@ describe('comfort-band-schedule-tab across a change of room', () => {
     expect(root(el).activeElement).toBe(root(el).querySelector('.profile-notice'));
   });
 
+  it('keeps the new room’s list when a save from before the change fails', async () => {
+    const { hass } = setup({ 'gym/home': GYM, 'study/home': STUDY });
+    let fail: () => void = () => {};
+    hass.callService = vi.fn(
+      () => new Promise<undefined>((_, reject) => (fail = () => reject(new Error('Failed')))),
+    );
+    const el = await tab(hass);
+    await editing(el);
+    await editRow(el, '06:00');
+    save(el, { at: '06:00', low: 20, high: 23 });
+    await moveTo(el, 'study');
+    fail();
+    await settle(el);
+    expect(notice(el)).toBe('Failed to save schedule: Failed');
+    expect(rows(el)).toEqual(['07:30']);
+  });
+
   // A save sent before the change of room was to the room shown then.
   it('says nothing of a save already on its way', async () => {
     const { hass } = setup({ 'gym/home': GYM, 'study/home': STUDY });

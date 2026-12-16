@@ -10,8 +10,8 @@ import type {
 } from '../src/types.js';
 import { mount, teardown } from './_fixture.js';
 
-// #148: after a save fails, the schedule stays on screen, as HA last sent it,
-// with why above it.
+// #148: after a save fails, the schedule stays on screen, as HA has it, with
+// why above it.
 
 afterEach(() => teardown());
 
@@ -236,6 +236,51 @@ describe('comfort-band-schedule-tab after a refused save', () => {
   });
 });
 
+describe('comfort-band-schedule-tab, what a refused save goes back to', () => {
+  it('is what HA has sent since, in order', async () => {
+    const { hass, calls, send } = setup();
+    const el = await editing(hass);
+    await press(el, 'Edit', '12:00');
+    send([NEW, HOME[0]!]);
+    await settle(el);
+    await fromForm(el, 'dialog-cancel');
+    await remove(el, '06:00');
+    calls[0]!.refuse();
+    await settle(el);
+    expect(rows(el)).toEqual(['06:00', '09:00']);
+  });
+
+  // The tab can stop following HA (#151): going back to the list from before
+  // a save HA accepted would have the next change undo it.
+  it('keeps the saves HA accepted without sending the list', async () => {
+    const { hass, calls } = setup();
+    const el = await editing(hass);
+    await remove(el, '12:00');
+    await remove(el, '22:00');
+    calls[0]!.accept();
+    calls[1]!.accept();
+    await settle(el);
+    await remove(el, '06:00');
+    expect(rows(el)).toEqual([]);
+    calls[2]!.refuse();
+    await settle(el);
+    expect(rows(el)).toEqual(['06:00']);
+  });
+
+  it('is what HA sent, over a save it answers after', async () => {
+    const { hass, calls, send } = setup();
+    const el = await editing(hass);
+    await remove(el, '12:00');
+    send([HOME[0]!, NEW, HOME[2]!]);
+    calls[0]!.accept();
+    await settle(el);
+    await remove(el, '06:00');
+    calls[1]!.refuse();
+    await settle(el);
+    expect(rows(el)).toEqual(['06:00', '09:00', '22:00']);
+  });
+});
+
 // On a connection that hangs, then drops, saves wait and then fail together.
 describe('comfort-band-schedule-tab with a save still waiting', () => {
   it('goes back to HA’s list when a second change fails too', async () => {
@@ -259,20 +304,15 @@ describe('comfort-band-schedule-tab with a save still waiting', () => {
     calls[0]!.refuse();
     await settle(el);
     expect(rows(el)).toEqual(['06:00']);
+    expect(text(notice(el))).toBe(FAILED);
+    expect(root(el).activeElement).toBe(notice(el));
   });
 
-  it('goes back to what HA has sent since, in order', async () => {
-    const { hass, calls, send } = setup();
-    const el = await editing(hass);
-    send([NEW, HOME[0]!]);
-    await settle(el);
-    await remove(el, '06:00');
-    calls[0]!.refuse();
-    await settle(el);
-    expect(rows(el)).toEqual(['06:00', '09:00']);
-  });
-
-  it('tells of it only once the form has closed', async () => {
+  it.each<[string, string, unknown]>([
+    ['cancelled', 'dialog-cancel', undefined],
+    ['saved', 'dialog-save', { transition: NEW }],
+    ['deleted from', 'dialog-delete', { at: '06:00' }],
+  ])('tells of it once the form is %s', async (_how, name, detail) => {
     const { hass, calls } = setup();
     const el = await editing(hass);
     await remove(el, '12:00');
@@ -282,25 +322,34 @@ describe('comfort-band-schedule-tab with a save still waiting', () => {
     await settle(el);
     expect(form(el)).toBe(open);
     expect(notice(el)).toBeNull();
-    await fromForm(el, 'dialog-cancel');
+    await fromForm(el, name, detail);
     expect(text(notice(el))).toBe(FAILED);
     expect(root(el).activeElement).toBe(notice(el));
   });
 
-  // The notice mustn't push the question down, or take its focus, just as
-  // it's answered.
-  it('tells of it only once the delete question has gone', async () => {
+  it('tells of it at once, and puts away a delete question', async () => {
     const { hass, calls } = setup();
     const el = await editing(hass);
-    await remove(el, '22:00');
-    await press(el, 'Delete', '06:00');
-    const cancel = question(el)!.querySelector('button.secondary');
-    expect(root(el).activeElement).toBe(cancel);
+    await remove(el, '12:00');
+    await press(el, 'Delete', '22:00');
     calls[0]!.refuse();
     await settle(el);
-    expect(notice(el)).toBeNull();
-    expect(root(el).activeElement).toBe(cancel);
-    await press(el, 'Cancel');
+    expect(question(el)).toBeNull();
+    expect(rows(el)).toEqual(['06:00', '12:00', '22:00']);
+    expect(text(notice(el))).toBe(FAILED);
+    expect(root(el).activeElement).toBe(notice(el));
+  });
+
+  // The question isn't put away by opening the form.
+  it('tells of a change made with a delete question left unanswered', async () => {
+    const { hass, calls } = setup();
+    const el = await editing(hass);
+    await press(el, 'Delete', '22:00');
+    await press(el, '+ Add a change');
+    await fromForm(el, 'dialog-save', { transition: NEW });
+    calls[0]!.refuse();
+    await settle(el);
+    expect(rows(el)).toEqual(['06:00', '12:00', '22:00']);
     expect(text(notice(el))).toBe(FAILED);
     expect(root(el).activeElement).toBe(notice(el));
   });

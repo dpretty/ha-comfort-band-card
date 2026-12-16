@@ -3049,7 +3049,7 @@ function qa(e) {
 }
 let We = class extends Ae {
   constructor() {
-    super(...arguments), this.zone = "", this._editingList = !1, this._now = Date.now(), this._clock = null, this._scheduled = null, this._focusAfterMode = null, this._profile = "", this._listProfile = "", this._listZone = "", this._profileNotice = null, this._focusNotice = !1, this._transitions = [], this._sent = [], this._loading = !1, this._error = null, this._mode = "list", this._editing = null, this._confirmingDeleteAt = null, this._adding = null, this._focusTrigger = null, this._subscribeGen = 0, this._onEditSchedule = () => {
+    super(...arguments), this.zone = "", this._editingList = !1, this._now = Date.now(), this._clock = null, this._scheduled = null, this._focusAfterMode = null, this._profile = "", this._listProfile = "", this._listZone = "", this._profileNotice = null, this._focusNotice = !1, this._transitions = [], this._held = [], this._heard = 0, this._loading = !1, this._error = null, this._mode = "list", this._editing = null, this._confirmingDeleteAt = null, this._adding = null, this._focusTrigger = null, this._subscribeGen = 0, this._onEditSchedule = () => {
       this._editingList = !0, this._focusAfterMode = "add";
     }, this._onDoneEditing = () => {
       this._editingList = !1, this._confirmingDeleteAt = null, this._focusAfterMode = "edit";
@@ -3157,7 +3157,7 @@ let We = class extends Ae {
     this._transitions.length === 0 && (this._loading = !0), this._error = null;
     try {
       const i = await Eu(this.hass, { zone: t, profile: n }, (o) => {
-        e === this._subscribeGen && (this._listZone = t, this._listProfile = n, this._sent = o != null && o.baseline ? [...o.baseline].sort(Ka) : [], this._transitions = this._sent, this._loading = !1);
+        e === this._subscribeGen && (this._listZone = t, this._listProfile = n, this._held = o != null && o.baseline ? [...o.baseline].sort(Ka) : [], this._heard++, this._transitions = this._held, this._loading = !1);
       });
       if (e !== this._subscribeGen) {
         i();
@@ -3207,21 +3207,21 @@ let We = class extends Ae {
     n = n ?? t.querySelector(".list-toolbar button.primary"), n == null || n.focus();
   }
   async _writeSchedule(e) {
-    if (this.hass) {
-      if (this._listZone !== this.zone || this._listProfile !== this._profile) {
-        this._profileNotice = this._listZone !== this.zone ? Qa : Ja(this._listProfile, this._profile), this._focusTrigger = null, this._focusNotice = !0;
-        return;
-      }
-      this._transitions = e;
-      try {
-        await Du(this.hass, {
-          zone: this.zone,
-          profile: this._profile,
-          transitions: e
-        });
-      } catch (t) {
-        this._transitions === e && (this._transitions = this._sent), this._profileNotice = Ei("Failed to save schedule", t), this._focusTrigger = null, this._focusNotice = !0;
-      }
+    if (!this.hass) return;
+    if (this._listZone !== this.zone || this._listProfile !== this._profile) {
+      this._profileNotice = this._listZone !== this.zone ? Qa : Ja(this._listProfile, this._profile), this._focusTrigger = null, this._focusNotice = !0;
+      return;
+    }
+    this._transitions = e;
+    const t = this._heard;
+    try {
+      await Du(this.hass, {
+        zone: this.zone,
+        profile: this._profile,
+        transitions: e
+      }), this._heard === t && (this._held = e);
+    } catch (n) {
+      this._transitions === e && (this._transitions = this._held), this._profileNotice = Ei("Failed to save schedule", n), this._confirmingDeleteAt = null, this._focusTrigger = null, this._focusNotice = !0;
     }
   }
   render() {
@@ -3241,7 +3241,7 @@ let We = class extends Ae {
     const e = this._listInForce();
     return v`
       ${this._renderHeader()}
-      ${this._profileNotice && this._confirmingDeleteAt === null ? v`<div class="profile-notice" role="status" tabindex="-1">${this._profileNotice}</div>` : S}
+      ${this._profileNotice ? v`<div class="profile-notice" role="status" tabindex="-1">${this._profileNotice}</div>` : S}
       ${this._renderNow()}
       ${this._loading ? v`<div class="loading">Loading schedule…</div>` : this._error ? v`<div class="error" role="alert">${this._error}</div>` : v`
               <comfort-band-schedule-chart

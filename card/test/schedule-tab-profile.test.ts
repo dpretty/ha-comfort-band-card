@@ -413,6 +413,16 @@ describe('comfort-band-schedule-tab header', () => {
     );
     expect(root(el).querySelector('.header')).toBeNull();
   });
+
+  it('shows the list once one loads after an error', async () => {
+    const { hass } = setup(select('away'), { home: HOME }, ['away']);
+    const el = await tab(hass);
+    expect(root(el).querySelector('.error')).not.toBeNull();
+    await switchTo(el, select('home'));
+    expect(root(el).querySelector('.error')).toBeNull();
+    expect(rows(el)).toEqual(['06:00', '22:00']);
+    expect(text(root(el).querySelector('.header'))).toBe('Schedule: home');
+  });
 });
 
 describe('comfort-band-schedule-tab with the profile select unreadable', () => {

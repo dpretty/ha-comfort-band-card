@@ -135,8 +135,11 @@ export class ComfortBandScheduleTab extends LitElement {
   /** Whether the notice takes focus once it's on screen. */
   private _focusNotice = false;
   @state() private _transitions: Transition[] = [];
-  /** The list as HA last sent it, put back when a save fails. */
-  private _sent: Transition[] = [];
+  /** The list HA holds, as far as the card knows: the last it sent, or has
+   *  accepted from here since. Put back when a save fails. */
+  private _held: Transition[] = [];
+  /** How many times HA has sent the list. */
+  private _heard = 0;
   @state() private _loading = false;
   /** Why the schedule couldn't be loaded, shown in its place. */
   @state() private _error: string | null = null;
@@ -537,8 +540,9 @@ export class ComfortBandScheduleTab extends LitElement {
         // write, but the WS payload type is `Transition[]` with no order
         // guarantee, and the list view below renders straight from this
         // array.
-        this._sent = schedule?.baseline ? [...schedule.baseline].sort(compareTransitions) : [];
-        this._transitions = this._sent;
+        this._held = schedule?.baseline ? [...schedule.baseline].sort(compareTransitions) : [];
+        this._heard++;
+        this._transitions = this._held;
         this._loading = false;
       });
       if (gen !== this._subscribeGen) {
@@ -762,19 +766,25 @@ export class ComfortBandScheduleTab extends LitElement {
     // pre-write snapshot. The subscription will echo the persisted (and
     // normalised) state right after.
     this._transitions = transitions;
+    const heard = this._heard;
     try {
       await setSchedule(this.hass, {
         zone: this.zone,
         profile: this._profile,
         transitions,
       });
+      // HA sends the list after each save, but not if the tab has stopped
+      // following it (#151).
+      if (this._heard === heard) this._held = transitions;
     } catch (err) {
       // Put back only if nothing has replaced it since: another profile's
       // or room's list, or HA's own answer, is the list to keep (#46 review).
-      // HA's list, not the one before this change: that can hold an earlier
-      // change that failed too (#148).
-      if (this._transitions === transitions) this._transitions = this._sent;
+      // Not the one before this change, which can hold an earlier change that
+      // failed too (#148).
+      if (this._transitions === transitions) this._transitions = this._held;
       this._profileNotice = refusalWords('Failed to save schedule', err);
+      // The rows may have moved under a delete question still up.
+      this._confirmingDeleteAt = null;
       this._focusTrigger = null;
       this._focusNotice = true;
     }
@@ -797,11 +807,9 @@ export class ComfortBandScheduleTab extends LitElement {
     }
 
     const inForce = this._listInForce();
-    // A save can fail while another change is being made: its notice waits
-    // until the form, or the delete question, has gone (#148).
     return html`
       ${this._renderHeader()}
-      ${this._profileNotice && this._confirmingDeleteAt === null
+      ${this._profileNotice
         ? html`<div class="profile-notice" role="status" tabindex="-1">${this._profileNotice}</div>`
         : nothing}
       ${this._renderNow()}
