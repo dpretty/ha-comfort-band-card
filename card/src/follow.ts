@@ -66,8 +66,8 @@ export function follow<T>(
   const lost = () => {
     clearTimeout(again);
     current = null;
-    // HA's end went with the connection. Not called: an older library would
-    // close whatever has the same number on the next one.
+    // HA's end went with the connection. Called once there's another, an
+    // older library would close whatever has the same number on that.
     unsubscribe = null;
   };
   const ready = () => void ask();

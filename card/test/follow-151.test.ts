@@ -48,12 +48,27 @@ interface Asked {
   refuse: (why: Refusal) => void;
 }
 
+/** A subscription, as the library keeps it. */
+interface Kept {
+  event: (event: never) => void;
+  message: Record<string, unknown>;
+  /** Whether the library subscribes again for it. */
+  again: boolean;
+  id: number;
+  answered: boolean;
+  resolve: () => void;
+  reject: (why: unknown) => void;
+}
+
 /**
  * HA's websocket connection, as its library keeps it. Its numbers start
  * over with each connection; after one is lost, it subscribes again for
  * every subscription that didn't say not to, and drops a refusal of that.
- * As its older versions do, it neither sends what's asked for while down,
- * nor checks whose number it closes.
+ *
+ * `older`, as 9.7.1: what's asked for while down is never sent, nor what's
+ * lost unanswered refused, and it closes a number without checking whose
+ * it is. Otherwise, as 9.9.0: it's sent once back, it's refused, and it
+ * checks.
  */
 class Line {
   connected = true;
@@ -67,49 +82,54 @@ class Line {
   strays: number[] = [];
   listeners = { ready: new Set<() => void>(), disconnected: new Set<() => void>() };
   private _next = 1;
-  private _again = new Set<() => void>();
+  private _kept = new Set<Kept>();
+  private _waiting: Array<() => void> = [];
 
-  private _send(event: (e: never) => void, message: Record<string, unknown>, byItself: boolean) {
+  private _send(kept: Kept, byItself: boolean) {
     const id = ++this._next;
-    return new Promise<number>((resolve, reject) => {
-      if (!this.connected) return;
-      const asked: Asked = {
-        id,
-        message,
-        byItself,
-        send: (e) => event(e as never),
-        accept: () => {
-          this.open.set(id, asked);
-          resolve(id);
-        },
-        refuse: reject,
-      };
-      this.asked.push(asked);
-      if (this.answer === 'accept') asked.accept();
-      else if (this.answer !== 'hold') asked.refuse(this.answer);
-    });
+    const asked: Asked = {
+      id,
+      message: kept.message,
+      byItself,
+      send: (event) => kept.event(event as never),
+      accept: () => {
+        this.open.set(id, asked);
+        kept.id = id;
+        kept.answered = true;
+        kept.resolve();
+      },
+      refuse: (why) => {
+        this._kept.delete(kept);
+        kept.reject(why);
+      },
+    };
+    this.asked.push(asked);
+    if (this.answer === 'accept') asked.accept();
+    else if (this.answer !== 'hold') asked.refuse(this.answer);
   }
 
   connection: HassConnection = {
     subscribeMessage: async (event, message, options) => {
-      let id = await this._send(event, message, false);
-      const again = () =>
-        void this._send(event, message, true).then(
-          (now) => (id = now),
-          () => {},
-        );
-      if (options?.resubscribe !== false) this._again.add(again);
-      return () => {
-        this._again.delete(again);
+      if (!this.older && !this.connected) await new Promise<void>((r) => this._waiting.push(r));
+      let kept!: Kept;
+      await new Promise<void>((resolve, reject) => {
+        const again = options?.resubscribe !== false;
+        kept = { event, message, again, id: 0, answered: false, resolve, reject };
         if (!this.connected) return;
-        if (!this.open.delete(id)) this.strays.push(id);
+        this._kept.add(kept);
+        this._send(kept, false);
+      });
+      return () => {
+        const mine = this._kept.delete(kept);
+        if (!this.connected || (!this.older && !mine)) return;
+        if (!this.open.delete(kept.id)) this.strays.push(kept.id);
       };
     },
     addEventListener: (type, f) => void this.listeners[type].add(f),
     removeEventListener: (type, f) => void this.listeners[type].delete(f),
   };
 
-  constructor() {
+  constructor(private older: boolean) {
     Object.defineProperty(this.connection, 'connected', { get: () => this.connected });
   }
 
@@ -117,13 +137,19 @@ class Line {
     this.connected = false;
     this.open.clear();
     this._next = 1;
+    for (const kept of [...this._kept]) {
+      if (kept.again) continue;
+      this._kept.delete(kept);
+      if (!this.older && !kept.answered) kept.reject({ code: 3, message: 'Connection lost' });
+    }
     for (const f of [...this.listeners.disconnected]) f();
   }
 
   up(answer: Line['answer']) {
     this.answer = answer;
     this.connected = true;
-    for (const f of [...this._again]) f();
+    for (const kept of [...this._kept]) this._send(kept, true);
+    for (const f of this._waiting.splice(0)) f();
     for (const f of [...this.listeners.ready]) f();
   }
 
@@ -235,10 +261,16 @@ const KINDS = [
   },
 ];
 
-describe.each(KINDS)('$name through a lost connection (#151)', (kind) => {
+const BOTH = KINDS.flatMap((kind) =>
+  [false, true].map(
+    (older) => [`${kind.name}, ${older ? 'older' : 'newer'} library`, kind, older] as const,
+  ),
+);
+
+describe.each(BOTH)('%s: through a lost connection (#151)', (_title, kind, older) => {
   /** On the page, with HA answering as told. */
   async function mount(answer: Line['answer'] = 'accept') {
-    const line = new Line();
+    const line = new Line(older);
     line.answer = answer;
     const el = kind.make(makeHass(line.connection));
     document.body.append(el);
@@ -363,7 +395,7 @@ describe.each(KINDS)('$name through a lost connection (#151)', (kind) => {
   });
 
   it('opened with the connection down: asks once, when it’s back', async () => {
-    const line = new Line();
+    const line = new Line(older);
     line.down();
     const el = kind.make(makeHass(line.connection));
     document.body.append(el);
@@ -382,6 +414,9 @@ describe.each(KINDS)('$name through a lost connection (#151)', (kind) => {
     const { el, line } = await mount('hold');
     expect(line.asked).toHaveLength(1);
     line.down();
+    await settle(el);
+    expect(words(el)).toContain(kind.loading);
+    expect(words(el)).not.toContain(kind.failed);
     line.up('accept');
     await settle(el);
     expect(line.asked).toHaveLength(2);
@@ -399,9 +434,27 @@ describe.each(KINDS)('$name through a lost connection (#151)', (kind) => {
     expect(line.asked).toHaveLength(2);
     line.down();
     await settle(el, 2 * ASK_AGAIN_MS);
+    line.up(UNKNOWN);
+    await settle(el, 1000);
+    expect(line.asked).toHaveLength(3);
+    // Down and back before it would have asked again.
+    line.down();
+    await settle(el, 1000);
     line.up('hold');
     await settle(el, 2 * ASK_AGAIN_MS);
-    expect(line.asked).toHaveLength(3);
+    expect(line.asked).toHaveLength(4);
+  });
+
+  it('says nothing of a refusal of what it no longer asks for', async () => {
+    const { el, line } = await mount('hold');
+    const first = line.last;
+    kind.other(el);
+    await settle(el);
+    expect(line.asked).toHaveLength(2);
+    first.refuse(GONE);
+    await settle(el);
+    expect(words(el)).not.toContain(kind.failed);
+    expect(words(el)).toContain(kind.loading);
   });
 
   it('is refused, then asks for another room once only', async () => {
@@ -478,7 +531,7 @@ describe.each(KINDS)('$name through a lost connection (#151)', (kind) => {
 
 describe('comfort-band-history-chart', () => {
   it('asks for the hours up to now once it’s back, and doesn’t add them to the old ones', async () => {
-    const line = new Line();
+    const line = new Line(false);
     const el = KINDS[0].make(makeHass(line.connection));
     document.body.append(el);
     await settle(el);
@@ -507,8 +560,23 @@ describe('comfort-band-history-chart', () => {
     expect(now).not.toContain(21.3);
   });
 
+  it('takes the chart away when it says why', async () => {
+    const line = new Line(false);
+    const el = KINDS[0].make(makeHass(line.connection));
+    document.body.append(el);
+    await settle(el);
+    line.send(KINDS[0].event(0));
+    await settle(el);
+    expect(plots[0].root.isConnected).toBe(true);
+    line.down();
+    line.up(GONE);
+    await settle(el);
+    expect(words(el)).toContain('Failed to load history: Zone gone');
+    expect(plots[0].root.isConnected).toBe(false);
+  });
+
   it('shows only the reason when a chart with no history yet is then refused', async () => {
-    const line = new Line();
+    const line = new Line(false);
     const el = KINDS[0].make(makeHass(line.connection));
     document.body.append(el);
     await settle(el);
@@ -525,7 +593,7 @@ describe('comfort-band-history-chart', () => {
 
 describe('comfort-band-schedule-tab', () => {
   it('keeps an open form, and what’s typed in it, through a restart', async () => {
-    const line = new Line();
+    const line = new Line(false);
     const el = KINDS[1].make(makeHass(line.connection)) as ComfortBandScheduleTab;
     document.body.append(el);
     await settle(el);
