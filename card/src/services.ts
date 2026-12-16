@@ -28,6 +28,7 @@ export function refusalWords(failed: string, err: unknown): string {
   return `${failed}.`;
 }
 
+/** For `follow()`, which subscribes again after a lost connection. */
 export function subscribeSchedule(
   hass: HomeAssistant,
   args: { zone: string; profile: string },
@@ -36,6 +37,7 @@ export function subscribeSchedule(
   return hass.connection.subscribeMessage<{ schedule: ProfileSchedule | null }>(
     (event) => callback(event.schedule),
     { type: 'comfort_band/subscribe_schedule', ...args },
+    { resubscribe: false },
   );
 }
 

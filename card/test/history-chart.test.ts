@@ -148,16 +148,10 @@ describe('comfort-band-history-chart', () => {
 
   it('tears down a subscription that resolves after the element is disconnected', async () => {
     // Disconnect-during-pending-subscribe: the WS round-trip is still in
-    // flight when the element is removed from the DOM. Without the
-    // `_fetchGen` bump in `disconnectedCallback`, the eventual
-    // `subscribeMessage` resolution would see `gen === _fetchGen`,
-    // store the real `unsub` on a dead element, and leak the HA
-    // subscription forever (HA keeps streaming, the merge closure
+    // flight when the element is removed from the DOM. If `follow()`
+    // didn't look, once HA answers, whether it had been stopped, the HA
+    // subscription would leak (HA keeps streaming, the merge closure
     // accumulates data, `unsub()` never called).
-    //
-    // The fix bumps `_fetchGen` on disconnect; when the pending
-    // subscribe resolves, its gen check fails and it tears itself down
-    // via the stale-gen branch (`unsub()` called).
     //
     // We can't use `captureSubscription()` here because it resolves
     // synchronously — we need to control when the subscribe promise
@@ -179,8 +173,6 @@ describe('comfort-band-history-chart', () => {
     el.remove();
 
     // Now resolve the pending subscribe with the real unsubscribe handle.
-    // The chart's gen-mismatch branch must call `realUnsub()` itself —
-    // proves the leak fix works.
     const realUnsub = vi.fn();
     resolveSub(realUnsub);
     // Microtask drain for the await resumption.
@@ -208,11 +200,11 @@ describe('comfort-band-history-chart', () => {
 
   it('drops events from a prior subscription generation', async () => {
     // Sequence:
-    //   1. First subscribe (gen=1).
-    //   2. Change entity → triggers second subscribe (gen=2).
+    //   1. First subscribe.
+    //   2. Change entity → triggers second subscribe.
     //   3. First subscription's callback fires a LATE event with data.
-    //   4. Chart must ignore that event (stale gen).
-    // Validates the `_fetchGen` guard. Without it, the late event
+    //   4. Chart must ignore that event.
+    // Validates `follow()`'s stale-event guard. Without it, the late event
     // would land on _renderPlot with the old entity_id's data, which
     // doesn't match the chart's current bindings.
     const sub = captureSubscription();
@@ -225,7 +217,7 @@ describe('comfort-band-history-chart', () => {
     expect(sub.callCount).toBe(2);
 
     // Emit on the FIRST subscription (now stale). The chart should
-    // ignore it because gen has advanced.
+    // ignore it, having stopped following it.
     const now = pinNow();
     sub.subscriptions[0].callback({
       states: {

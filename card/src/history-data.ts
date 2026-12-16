@@ -61,7 +61,9 @@ export async function fetchHistory(
  * historical dump and the live tail (no de-dup needed); we just append.
  * Old points are evicted on each merge so the window stays bounded.
  *
- * Returns the unsubscribe function the caller stores for teardown.
+ * Returns the unsubscribe function. For `follow()`, which subscribes again
+ * after a lost connection: HA sends the whole window again then, so it
+ * mustn't be merged into this one's.
  */
 export async function subscribeHistory(
   hass: HomeAssistant,
@@ -117,6 +119,7 @@ export async function subscribeHistory(
       // few state changes per minute.
       significant_changes_only: false,
     },
+    { resubscribe: false },
   );
 }
 

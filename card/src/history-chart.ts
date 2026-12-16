@@ -53,7 +53,8 @@ import {
   type HistoryPoint,
   type HistoryResponse,
 } from './history-data.js';
-import { ComfortBandChartBase, SUBSCRIBE_PENDING } from './chart-base.js';
+import { ComfortBandChartBase } from './chart-base.js';
+import { follow } from './follow.js';
 import { refusalWords } from './services.js';
 
 interface ActionInterval {
@@ -272,7 +273,7 @@ export class ComfortBandHistoryChart extends ComfortBandChartBase {
 
   protected override updated(changed: PropertyValues<this>): void {
     if (!this._unsubscribe) {
-      void this._subscribe();
+      this._subscribe();
       return;
     }
     // After the initial subscribe, resubscribe only when the entity
@@ -291,7 +292,7 @@ export class ComfortBandHistoryChart extends ComfortBandChartBase {
       // change of entities, with a range pick or after one, shows the
       // loading message (#34 review, #141).
       if (entities) this._switching = false;
-      void this._subscribe();
+      this._subscribe();
     }
     // A theme change comes with a new `hass` (#100). The plot was drawn in
     // the old theme's colours, so draw it again, with the same data, if
@@ -342,27 +343,18 @@ export class ComfortBandHistoryChart extends ComfortBandChartBase {
     };
   }
 
-  private async _subscribe(): Promise<void> {
-    if (!this.hass || !this.roomEntity) return;
+  private _subscribe(): void {
+    const hass = this.hass;
+    if (!hass || !this.roomEntity) return;
     // Off the page, Lit still runs an update: one waiting as the chart left,
     // or one for a `hass` given since. HA can do either as it hides a card
     // (#144). Nothing would close a subscription opened now. Back on the
     // page, the update `connectedCallback` asks for subscribes.
     if (!this.isConnected) return;
 
-    // Tear down any existing subscription before opening a new one
-    // (entity-wiring-change path). The base class handles teardown on
-    // disconnect; this covers the resubscribe case.
-    if (this._unsubscribe && this._unsubscribe !== SUBSCRIBE_PENDING) {
-      this._unsubscribe();
-    }
-    // Claim the slot synchronously so a re-entrant `updated()` triggered
-    // by the `_loading = true` state flip below doesn't see `null` and
-    // fire another `_subscribe()` in parallel. Replaced with the real
-    // unsub once the WS subscribe resolves.
-    this._unsubscribe = SUBSCRIBE_PENDING;
+    // What was followed before: other entities, or another range.
+    this._unsubscribe?.();
 
-    const gen = ++this._fetchGen;
     // Another range picked with a chart drawn: it stays until the new
     // history arrives, and takes it. No entity has changed since the plot
     // was made, so the new history is for the lines it has, which is all
@@ -389,37 +381,26 @@ export class ComfortBandHistoryChart extends ComfortBandChartBase {
     // The pointer's point belongs to the data being replaced.
     this._cursorIdx = null;
 
-    try {
-      const unsub = await subscribeHistory(this.hass, entityIds, this._hours, (response) => {
-        // Stale-generation guard: a later `_subscribe()` may have
-        // started while events from this one are still arriving.
-        if (gen !== this._fetchGen) return;
-        this._renderPlot(response);
-        this._loading = false;
-        this._switching = false;
-      });
-      // A newer subscribe may have started while this one was awaiting
-      // the WS round-trip — drop this one's handle in favour of the
-      // already-stored newer one.
-      if (gen !== this._fetchGen) {
-        unsub();
-        return;
-      }
-      this._unsubscribe = unsub;
-    } catch (err) {
-      if (gen !== this._fetchGen) return;
-      // Subscribe failed. KEEP `_unsubscribe = SUBSCRIBE_PENDING` so
-      // `updated()`'s `!this._unsubscribe` early return doesn't re-fire
-      // `_subscribe()` immediately on the next state-change tick (the
-      // `_error = ...` flip below triggers exactly that). The user has
-      // to change an entity prop (or reconnect the element) to trigger
-      // a retry — both paths in `updated()` handle that without
-      // depending on `_unsubscribe` being null.
-      this._error = refusalWords('Failed to load history', err);
-      this._loading = false;
-      this._data = null;
-      this._destroyPlot();
-    }
+    const hours = this._hours;
+    this._unsubscribe = follow<HistoryResponse>(
+      hass.connection,
+      (event) => subscribeHistory(hass, entityIds, hours, event),
+      {
+        event: (response) => {
+          this._renderPlot(response);
+          this._error = null;
+          this._loading = false;
+          this._switching = false;
+        },
+        refused: (err) => {
+          this._error = refusalWords('Failed to load history', err);
+          this._loading = false;
+          this._empty = false;
+          this._data = null;
+          this._destroyPlot();
+        },
+      },
+    );
   }
 
   /** Map a legend label to its uPlot series index. Returns -1 when the
