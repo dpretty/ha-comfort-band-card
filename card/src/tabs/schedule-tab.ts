@@ -129,20 +129,27 @@ export class ComfortBandScheduleTab extends LitElement {
    *  the new one's list (#49). */
   @state() private _listZone = '';
   /** Why a change wasn't saved: the active profile (#46), or the tab's room
-   *  (#49), changed while it was being made. Cleared when the next change
-   *  starts, or the profile or room changes again. */
+   *  (#49), changed while it was being made, or its save failed (#148).
+   *  Cleared when the next change starts, or the profile or room changes
+   *  again. */
   @state() private _profileNotice: string | null = null;
   /** Whether the notice takes focus once it's on screen. */
   private _focusNotice = false;
   @state() private _transitions: Transition[] = [];
+  /** The list HA holds, as far as the card knows: the last it sent, or has
+   *  accepted from here since. Put back when a save fails. */
+  private _held: Transition[] = [];
+  /** How many times HA has sent the list. */
+  private _heard = 0;
   @state() private _loading = false;
+  /** Why the schedule couldn't be loaded, shown in its place. */
   @state() private _error: string | null = null;
   @state() private _mode: Mode = 'list';
   @state() private _editing: Transition | null = null;
   /** `at` of the row currently showing the inline delete-confirm UI. Cleared
    *  by Cancel, by Confirm (before the write), by Done, by a change of
-   *  profile or room (`_dropChange`), or automatically in `willUpdate` when a remote
-   *  write echoes back without the targeted row. */
+   *  profile or room (`_dropChange`), by a failed save, or automatically in
+   *  `willUpdate` when a remote write echoes back without the targeted row. */
   @state() private _confirmingDeleteAt: string | null = null;
   /** The Add form's starting values, built once when Add is pressed. The
    *  form starts over whenever it's given a new object, so one built on each
@@ -534,9 +541,9 @@ export class ComfortBandScheduleTab extends LitElement {
         // write, but the WS payload type is `Transition[]` with no order
         // guarantee, and the list view below renders straight from this
         // array.
-        this._transitions = schedule?.baseline
-          ? [...schedule.baseline].sort(compareTransitions)
-          : [];
+        this._held = schedule?.baseline ? [...schedule.baseline].sort(compareTransitions) : [];
+        this._heard++;
+        this._transitions = this._held;
         this._loading = false;
       });
       if (gen !== this._subscribeGen) {
@@ -758,22 +765,29 @@ export class ComfortBandScheduleTab extends LitElement {
     // Apply the optimistic update BEFORE the await so a rapidly-fired
     // second call reads the post-write state rather than the stale
     // pre-write snapshot. The subscription will echo the persisted (and
-    // normalised) state right after; on failure the catch restores via
-    // `_error` and the next echo will overwrite `_transitions` back to
-    // the server's authoritative copy.
-    const previous = this._transitions;
+    // normalised) state right after.
     this._transitions = transitions;
+    const heard = this._heard;
     try {
       await setSchedule(this.hass, {
         zone: this.zone,
         profile: this._profile,
         transitions,
       });
+      // HA sends the list after each save, but not if the tab has stopped
+      // following it (#151).
+      if (this._heard === heard) this._held = transitions;
     } catch (err) {
       // Put back only if nothing has replaced it since: another profile's
       // or room's list, or HA's own answer, is the list to keep (#46 review).
-      if (this._transitions === transitions) this._transitions = previous;
-      this._error = refusalWords('Failed to save schedule', err);
+      // Not the one before this change, which can hold an earlier change that
+      // failed too (#148).
+      if (this._transitions === transitions) this._transitions = this._held;
+      this._profileNotice = refusalWords('Failed to save schedule', err);
+      // The rows may have moved under a delete question still up.
+      this._confirmingDeleteAt = null;
+      this._focusTrigger = null;
+      this._focusNotice = true;
     }
   }
 

@@ -286,6 +286,63 @@ describe('comfort-band-schedule-tab across a change of room', () => {
     expect(root(el).activeElement).toBe(root(el).querySelector('.profile-notice'));
   });
 
+  it('keeps the new room’s list when a save from before the change fails', async () => {
+    const { hass } = setup({ 'gym/home': GYM, 'study/home': STUDY });
+    let fail: () => void = () => {};
+    hass.callService = vi.fn(
+      () => new Promise<undefined>((_, reject) => (fail = () => reject(new Error('Failed')))),
+    );
+    const el = await tab(hass);
+    await editing(el);
+    await editRow(el, '06:00');
+    save(el, { at: '06:00', low: 20, high: 23 });
+    await moveTo(el, 'study');
+    fail();
+    await settle(el);
+    expect(notice(el)).toBe('Failed to save schedule: Failed');
+    expect(rows(el)).toEqual(['07:30']);
+  });
+
+  it('tells of a failed save from before the change while the new list loads', async () => {
+    const { hass } = setup({ 'gym/home': GYM });
+    let fail: () => void = () => {};
+    hass.callService = vi.fn(
+      () => new Promise<undefined>((_, reject) => (fail = () => reject(new Error('Failed')))),
+    );
+    const el = await tab(hass);
+    await editing(el);
+    await editRow(el, '06:00');
+    save(el, { at: '06:00', low: 20, high: 23 });
+    await moveTo(el, 'study');
+    fail();
+    await settle(el);
+    expect(text(root(el).querySelector('.loading'))).toBe('Loading schedule…');
+    expect(notice(el)).toBe('Failed to save schedule: Failed');
+  });
+
+  // What a failed save puts back is this room's, though HA answered one to
+  // the other room after sending this one's list (#148).
+  it('goes back to the new room’s list after a save to the old one is accepted', async () => {
+    const { hass } = setup({ 'gym/home': GYM, 'study/home': STUDY });
+    let finish: () => void = () => {};
+    hass.callService = vi
+      .fn()
+      .mockImplementationOnce(() => new Promise<undefined>((r) => (finish = () => r(undefined))))
+      .mockRejectedValueOnce(new Error('Failed'));
+    const el = await tab(hass);
+    await editing(el);
+    await editRow(el, '06:00');
+    save(el, { at: '06:00', low: 20, high: 23 });
+    await moveTo(el, 'study');
+    finish();
+    await settle(el);
+    await editRow(el, '07:30');
+    save(el, { at: '07:30', low: 19, high: 23 });
+    await settle(el);
+    expect(notice(el)).toBe('Failed to save schedule: Failed');
+    expect(rows(el)).toEqual(['07:30']);
+  });
+
   // A save sent before the change of room was to the room shown then.
   it('says nothing of a save already on its way', async () => {
     const { hass } = setup({ 'gym/home': GYM, 'study/home': STUDY });

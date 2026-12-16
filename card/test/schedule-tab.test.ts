@@ -843,9 +843,8 @@ describe('comfort-band-schedule-tab', () => {
     await new Promise((r) => setTimeout(r, 0));
     await el.updateComplete;
 
-    const errorDiv = el.shadowRoot!.querySelector('.error');
-    expect(errorDiv).not.toBeNull();
-    expect(errorDiv!.textContent).toContain('save failed');
+    expect(el.shadowRoot!.querySelector('.profile-notice')!.textContent).toContain('save failed');
+    expect(el.shadowRoot!.querySelectorAll('li.row')).toHaveLength(1);
   });
 
   it('cancels an in-flight subscribe when superseded by a profile flip', async () => {

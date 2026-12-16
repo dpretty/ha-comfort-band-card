@@ -202,7 +202,7 @@ const PLACES: Array<[string, (reason: unknown) => Promise<HTMLElement>, string]>
       await press(el, 'li.row button.danger');
       await press(el, 'li.row.confirm button.danger');
       expect(hass.callService).toHaveBeenCalledOnce();
-      return message(el, '[role="alert"]');
+      return message(el, '.profile-notice');
     },
     'Failed to save schedule',
   ],
