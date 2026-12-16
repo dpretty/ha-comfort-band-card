@@ -9,6 +9,25 @@ import type { HomeAssistant, ProfileSchedule, Transition, UnsubscribeFunc } from
 
 const DOMAIN = 'comfort_band';
 
+/** HA's websocket library's code for a lost connection. */
+const CONNECTION_LOST = 3;
+
+/**
+ * What failed, then why in HA's words, if it gives any: "Failed to save
+ * schedule: Connection lost". HA's reason alone can say too little
+ * ("Unknown command."). Its library refuses with a plain `{ code, message }`,
+ * not an `Error`. For a lost connection, those are one level down, in
+ * `error`; before HA 2026.11, it could be the code alone.
+ */
+export function refusalWords(failed: string, err: unknown): string {
+  if (err === CONNECTION_LOST) return `${failed}: Connection lost`;
+  const refusal = err as { message?: unknown; error?: { message?: unknown } } | null | undefined;
+  for (const reason of [refusal?.message, refusal?.error?.message]) {
+    if (typeof reason === 'string' && reason) return `${failed}: ${reason}`;
+  }
+  return `${failed}.`;
+}
+
 export function subscribeSchedule(
   hass: HomeAssistant,
   args: { zone: string; profile: string },

@@ -43,6 +43,7 @@ import {
   cloneProfile,
   createProfile,
   deleteProfile,
+  refusalWords,
   renameProfile,
   setProfile,
 } from '../services.js';
@@ -155,6 +156,8 @@ export class ComfortBandProfilesTab extends LitElement {
       .error {
         color: var(--error-color, #b71c1c);
         font-size: 12px;
+        /* HA's reason can hold a long name (#146). */
+        overflow-wrap: anywhere;
         margin: 0 0 var(--cb-gap-sm);
       }
       /* WCAG 2.5.5: 44px tall (#3), as the menu's items are. */
@@ -543,7 +546,7 @@ export class ComfortBandProfilesTab extends LitElement {
       this._error = null;
       this._restoreFocusAfterDialog();
     } catch (err) {
-      this._error = err instanceof Error ? err.message : 'Failed to save profile.';
+      this._error = refusalWords('Failed to save profile', err);
     } finally {
       this._busy = false;
     }
@@ -564,7 +567,7 @@ export class ComfortBandProfilesTab extends LitElement {
       // falls through to no-op if the row's overflow button is gone.
       this._restoreFocusAfterDialog();
     } catch (err) {
-      this._error = err instanceof Error ? err.message : 'Failed to delete profile.';
+      this._error = refusalWords('Failed to delete profile', err);
     } finally {
       this._busy = false;
     }

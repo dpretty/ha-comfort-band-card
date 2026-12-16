@@ -58,7 +58,7 @@ import {
   sharedScheduleName,
 } from '../schedule-now.js';
 import { parseTime } from '../schedule-chart.js';
-import { setSchedule, subscribeSchedule } from '../services.js';
+import { refusalWords, setSchedule, subscribeSchedule } from '../services.js';
 import { bandText, degrees, formatClock } from '../now-status.js';
 import type { HomeAssistant, Transition, UnsubscribeFunc } from '../types.js';
 import { tokens } from '../styles.js';
@@ -192,6 +192,8 @@ export class ComfortBandScheduleTab extends LitElement {
       }
       .error {
         color: var(--error-color, #b71c1c);
+        /* HA's reason can hold a long name (#146). */
+        overflow-wrap: anywhere;
       }
       .list-toolbar {
         display: flex;
@@ -546,7 +548,7 @@ export class ComfortBandScheduleTab extends LitElement {
       this._unsub = unsub;
     } catch (err) {
       if (gen !== this._subscribeGen) return;
-      this._error = err instanceof Error ? err.message : 'Failed to subscribe.';
+      this._error = refusalWords('Failed to load schedule', err);
       this._loading = false;
     }
   }
@@ -771,7 +773,7 @@ export class ComfortBandScheduleTab extends LitElement {
       // Put back only if nothing has replaced it since: another profile's
       // or room's list, or HA's own answer, is the list to keep (#46 review).
       if (this._transitions === transitions) this._transitions = previous;
-      this._error = err instanceof Error ? err.message : 'Failed to save schedule.';
+      this._error = refusalWords('Failed to save schedule', err);
     }
   }
 

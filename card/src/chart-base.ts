@@ -49,6 +49,8 @@ const sharedChartStyles = [
       padding: var(--cb-gap-lg);
       color: var(--cb-text-secondary);
       font-size: 13px;
+      /* HA's reason can hold a long name (#146). */
+      overflow-wrap: anywhere;
     }
     .legend {
       display: flex;

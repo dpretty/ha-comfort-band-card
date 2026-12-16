@@ -1958,7 +1958,7 @@ describe('comfort-band-settings-tab errors', () => {
     const el = await settingsTab(hass, 'fan');
     toggle(el, 'fanControlEnabled').click();
     await flush(el);
-    expect(alert(el)!.textContent).toBe('Too high');
+    expect(alert(el)!.textContent).toBe('That setting couldn’t be changed: Too high');
   });
 
   it('says something even with no message', async () => {
