@@ -678,7 +678,7 @@ export class ComfortBandScheduleTab extends LitElement {
     // Closed before the write, not after: a change of profile or room while
     // it's on its way mustn't be told as one that wasn't saved.
     this._exitDialogMode();
-    await this._writeSchedule(next, incoming);
+    await this._writeSchedule(next);
   };
 
   private _onDialogDelete = async (event: CustomEvent<{ at: string }>): Promise<void> => {
@@ -741,8 +741,7 @@ export class ComfortBandScheduleTab extends LitElement {
     target?.focus();
   }
 
-  /** Saves the list. `made` is the change in it that's new, if one is. */
-  private async _writeSchedule(transitions: Transition[], made?: Transition): Promise<void> {
+  private async _writeSchedule(transitions: Transition[]): Promise<void> {
     if (!this.hass) return;
     // The list is written whole, so only to the room and profile it came
     // from. A change of either empties the list, so this shouldn't come
@@ -776,12 +775,16 @@ export class ComfortBandScheduleTab extends LitElement {
       // failed too (#148).
       const putBack = this._transitions === transitions;
       if (putBack) this._transitions = this._held;
-      // A form open on a change HA refused closes. Moved from 12:00 to 09:00,
-      // say, the change is back at 12:00, and saving the form would add a
-      // second one (#153). In a list put back, the changes that are as they
-      // were are the same objects.
+      // A form open on a change that's no longer in the list closes. Moved
+      // from 12:00 to 09:00, say, the change is back at 12:00, and saving the
+      // form would add a second one (#153). Put back, the list has the same
+      // objects for the changes it still has; a list HA has sent since has
+      // new ones.
       const on = this._editing;
-      if (on && !this._transitions.includes(on) && (putBack || on === made)) {
+      const listed = this._transitions.some(
+        (t) => t === on || (!putBack && t.at === on?.at && t.low === on.low && t.high === on.high),
+      );
+      if (on && !listed) {
         this._mode = 'list';
         this._editing = null;
       }

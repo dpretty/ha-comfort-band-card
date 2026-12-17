@@ -3126,7 +3126,7 @@ let We = class extends Ae {
           i.at !== t.at && n.push(i);
         n.push(t);
       }
-      n.sort(Ka), this._exitDialogMode(), await this._writeSchedule(n, t);
+      n.sort(Ka), this._exitDialogMode(), await this._writeSchedule(n);
     }, this._onDialogDelete = async (e) => {
       const t = this._transitions.filter((n) => n.at !== e.detail.at);
       this._exitDialogMode(), await this._writeSchedule(t);
@@ -3235,26 +3235,27 @@ let We = class extends Ae {
     }
     n = n ?? t.querySelector(".list-toolbar button.primary"), n == null || n.focus();
   }
-  /** Saves the list. `made` is the change in it that's new, if one is. */
-  async _writeSchedule(e, t) {
+  async _writeSchedule(e) {
     if (!this.hass) return;
     if (this._listZone !== this.zone || this._listProfile !== this._profile) {
       this._profileNotice = this._listZone !== this.zone ? Qa : Ja(this._listProfile, this._profile), this._focusTrigger = null, this._focusNotice = !0;
       return;
     }
     this._transitions = e;
-    const n = this._heard;
+    const t = this._heard;
     try {
       await Du(this.hass, {
         zone: this.zone,
         profile: this._profile,
         transitions: e
-      }), this._heard === n && (this._held = e);
-    } catch (i) {
-      const o = this._transitions === e;
-      o && (this._transitions = this._held);
-      const s = this._editing;
-      s && !this._transitions.includes(s) && (o || s === t) && (this._mode = "list", this._editing = null), this._profileNotice = Ei("Failed to save schedule", i), this._confirmingDeleteAt = null, this._focusTrigger = null, this._focusNotice = !0;
+      }), this._heard === t && (this._held = e);
+    } catch (n) {
+      const i = this._transitions === e;
+      i && (this._transitions = this._held);
+      const o = this._editing, s = this._transitions.some(
+        (r) => r === o || !i && r.at === (o == null ? void 0 : o.at) && r.low === o.low && r.high === o.high
+      );
+      o && !s && (this._mode = "list", this._editing = null), this._profileNotice = Ei("Failed to save schedule", n), this._confirmingDeleteAt = null, this._focusTrigger = null, this._focusNotice = !0;
     }
   }
   render() {

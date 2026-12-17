@@ -517,6 +517,11 @@ const UNSAVED: Array<[string, (el: ComfortBandScheduleTab) => Promise<void>, Tra
     [HOME[0]!, { at: '09:00', low: 15, high: 30 }, ...HOME.slice(1)],
   ],
   [
+    'a move onto one just like it',
+    (el) => move(el, '12:00', NEW),
+    [HOME[0]!, { ...NEW }, ...HOME.slice(1)],
+  ],
+  [
     'an added change',
     async (el) => {
       await press(el, '+ Add a change');
@@ -529,7 +534,7 @@ const UNSAVED: Array<[string, (el: ComfortBandScheduleTab) => Promise<void>, Tra
 describe.each(UNSAVED)(
   'comfort-band-schedule-tab, a form open on %s HA then refuses',
   (_what, change, list) => {
-    // Saving it would add a second change beside the one put back, or write
+    // Saving it could add a second change beside the one put back, or write
     // over another.
     it('closes, with the schedule as it was and why above it', async () => {
       const { hass, calls } = setup(list);
@@ -545,6 +550,8 @@ describe.each(UNSAVED)(
       expect(text(notice(el))).toBe(FAILED);
       expect(root(el).activeElement).toBe(notice(el));
       expect(calls).toHaveLength(saves);
+      // The list can still be changed.
+      expect(root(el).querySelector('li.row button.danger')).not.toBeNull();
     });
 
     it('stays open if HA accepts it', async () => {
@@ -562,10 +569,13 @@ describe.each(UNSAVED)(
 );
 
 describe('comfort-band-schedule-tab, a form open as an earlier save fails', () => {
-  it('closes if HA has sent its list since, without the change it’s on', async () => {
+  it.each<[string, (el: ComfortBandScheduleTab) => Promise<void>]>([
+    ['a move', UNSAVED[0]![1]],
+    ['an added change', UNSAVED.at(-1)![1]],
+  ])('closes on %s if HA has sent its list since, without it', async (_what, change) => {
     const { hass, calls, send } = setup();
     const el = await editing(hass);
-    await move(el, '12:00', NEW);
+    await change(el);
     await press(el, 'Edit', '09:00');
     send([...HOME]);
     await settle(el);
@@ -575,6 +585,50 @@ describe('comfort-band-schedule-tab, a form open as an earlier save fails', () =
     expect(form(el)).toBeNull();
     expect(rows(el)).toEqual(['06:00', '12:00', '22:00']);
     expect(text(notice(el))).toBe(FAILED);
+  });
+
+  // A later save had it, so the form stayed; HA's list since hasn't.
+  it('closes on a move as a delete after it fails, if HA’s list hasn’t it', async () => {
+    const { hass, calls, send } = setup();
+    const el = await editing(hass);
+    await move(el, '12:00', NEW);
+    await remove(el, '22:00');
+    await press(el, 'Edit', '09:00');
+    calls[0]!.refuse();
+    await settle(el);
+    expect(form(el)).not.toBeNull();
+    send([...HOME]);
+    calls[1]!.refuse();
+    await settle(el);
+    expect(form(el)).toBeNull();
+    expect(rows(el)).toEqual(['06:00', '12:00', '22:00']);
+    expect(text(notice(el))).toBe(FAILED);
+  });
+
+  // HA sends the list before it answers the save, and the connection can go
+  // in between.
+  it('stays if HA has the change it’s on after all', async () => {
+    const { hass, calls, send } = setup();
+    const el = await editing(hass);
+    await move(el, '12:00', NEW);
+    await press(el, 'Edit', '09:00');
+    send([HOME[0]!, { ...NEW }, HOME[2]!]);
+    calls[0]!.refuse();
+    await settle(el);
+    expect(form(el)).not.toBeNull();
+    await fromForm(el, 'dialog-save', { transition: { ...NEW, at: '10:00' } });
+    expect(times(calls[1]!.list)).toEqual(['06:00', '10:00', '22:00']);
+  });
+
+  it.each(['low', 'high'] as const)('closes if HA’s list has another %s for it', async (end) => {
+    const { hass, calls, send } = setup();
+    const el = await editing(hass);
+    await move(el, '12:00', NEW);
+    await press(el, 'Edit', '09:00');
+    send([HOME[0]!, { ...NEW, [end]: NEW[end] + 1 }, HOME[2]!]);
+    calls[0]!.refuse();
+    await settle(el);
+    expect(form(el)).toBeNull();
   });
 
   it('stays if a later save still has the change it’s on', async () => {
