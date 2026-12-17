@@ -21,11 +21,14 @@ type Listener = (event: { schedule: ProfileSchedule | null }) => void;
 
 /** HA with two rooms' schedules. `saved` has each list sent to it, and
  *  `answers` how to accept or refuse it. It sends a list, and answers, only
- *  as told; with `follows` off it sends none at all. */
-function setup({ follows = true } = {}) {
+ *  as told, but for the first of each room's. With `follows` off it sends
+ *  none after a save, and with `study` off it refuses to send that room's,
+ *  then doesn't answer. */
+function setup({ follows = true, study = true } = {}) {
   const saved: Transition[][] = [];
   const answers: { accept: () => void; refuse: () => void }[] = [];
   let listener: Listener;
+  let asked = 0;
   const send = (next: Transition[]) => {
     const list = next.map((t) => ({ ...t }));
     listener({ schedule: { baseline: list, current: list } });
@@ -37,6 +40,10 @@ function setup({ follows = true } = {}) {
     connection: {
       subscribeMessage: (async (callback: Listener, { zone }: { zone: string }) => {
         listener = callback;
+        if (zone === 'study' && !study) {
+          if (asked++ > 0) return new Promise(() => {});
+          throw { message: 'not now' };
+        }
         void Promise.resolve().then(() => send(zone === 'study' ? STUDY : HOME));
         return () => {};
       }) as unknown as HassConnection['subscribeMessage'],
@@ -99,6 +106,8 @@ async function type(el: ComfortBandScheduleTab, name: string, value: string): Pr
   await settle(el);
 }
 
+const shownRows = (el: ComfortBandScheduleTab) =>
+  Array.from(el.shadowRoot!.querySelectorAll('li.row')).map(text);
 const notice = (el: ComfortBandScheduleTab) =>
   text(el.shadowRoot!.querySelector('.profile-notice'));
 
@@ -256,7 +265,7 @@ describe('another card’s change, with a save waiting (#161)', () => {
     expect(rows(el)).toEqual(['09:00']);
   });
 
-  // HA's list for the save isn't quite the one sent.
+  // Not quite the list sent: another card's, or HA's own version of it.
   it.each<[string, Transition[]]>([
     ['a time', [{ ...HOME[1]!, at: '12:15' }, HOME[2]!]],
     ['a lowest', [{ ...HOME[1]!, low: 18.5 }, HOME[2]!]],
@@ -266,7 +275,10 @@ describe('another card’s change, with a save waiting (#161)', () => {
     const { hass, answers, saved, send } = setup();
     const el = await editing(hass);
     await remove(el, '06:00');
+    const shown = shownRows(el);
     send(list);
+    await settle(el);
+    expect(shownRows(el)).toEqual(shown);
     answers[0]!.accept();
     await settle(el);
     await remove(el, rows(el)[0]!);
@@ -319,5 +331,23 @@ describe('a save waiting as the tab goes to another room (#161)', () => {
     answers[1]!.refuse();
     await settle(el);
     expect(rows(el)).toEqual(['08:00']);
+  });
+
+  // Off the page and back, the tab shows the list it has until HA sends it.
+  it('doesn’t bring the old room’s list back, with the new one not to be had', async () => {
+    const { hass, answers } = setup({ study: false });
+    const el = await editing(hass);
+    await remove(el, '06:00');
+    el.zone = 'study';
+    await settle(el);
+    answers[0]!.refuse();
+    await settle(el);
+    expect(rows(el)).toEqual([]);
+    const page = el.parentElement!;
+    el.remove();
+    page.append(el);
+    await settle(el);
+    expect(rows(el)).toEqual([]);
+    expect(text(el.shadowRoot!.querySelector('.loading'))).toBe('Loading schedule…');
   });
 });
