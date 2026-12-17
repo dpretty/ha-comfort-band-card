@@ -58,9 +58,10 @@ import {
   sharedScheduleName,
 } from '../schedule-now.js';
 import { parseTime } from '../schedule-chart.js';
+import { follow } from '../follow.js';
 import { refusalWords, setSchedule, subscribeSchedule } from '../services.js';
 import { bandText, degrees, formatClock } from '../now-status.js';
-import type { HomeAssistant, Transition, UnsubscribeFunc } from '../types.js';
+import type { HomeAssistant, ProfileSchedule, Transition, UnsubscribeFunc } from '../types.js';
 import { tokens } from '../styles.js';
 import { readRoom } from '../room-status.js';
 
@@ -166,11 +167,8 @@ export class ComfortBandScheduleTab extends LitElement {
     | { kind: 'add' }
     | { kind: 'row'; at: string; button?: 'edit' | 'delete' }
     | null = null;
+  /** What stops following HA's schedule, while it's followed. */
   private _unsub?: UnsubscribeFunc;
-  // Incremented on every (re)subscribe and unsubscribe so stale callbacks
-  // and slow `subscribeMessage` round-trips from a superseded attempt can
-  // detect that they should bail out instead of leaking a subscription.
-  private _subscribeGen = 0;
 
   public static override styles = [
     tokens,
@@ -393,7 +391,7 @@ export class ComfortBandScheduleTab extends LitElement {
     }
     if (changed.has('hass') && this.hass && this._profile === '') {
       this._profile = readActiveProfile(this.hass) ?? 'home';
-      void this._subscribe();
+      this._subscribe();
     }
     // Auto-clear the inline delete-confirm if a remote write removed the
     // targeted row out from under us. Without this guard, Confirm would
@@ -432,7 +430,7 @@ export class ComfortBandScheduleTab extends LitElement {
       this._transitions = [];
       this._listProfile = '';
       this._listZone = '';
-      void this._resubscribe();
+      this._resubscribe();
     }
     if (this._focusNotice) {
       const notice = this.shadowRoot?.querySelector<HTMLElement>('.profile-notice');
@@ -488,7 +486,7 @@ export class ComfortBandScheduleTab extends LitElement {
     // first mount this is a no-op: `_profile` is still the empty string
     // (falsy), so willUpdate owns the initial subscribe.
     if (this.hass && this.zone && this._profile && !this._unsub) {
-      void this._subscribe();
+      this._subscribe();
     }
   }
 
@@ -510,8 +508,9 @@ export class ComfortBandScheduleTab extends LitElement {
     super.disconnectedCallback();
   }
 
-  private async _subscribe(): Promise<void> {
-    if (!this.hass || !this.zone || !this._profile) {
+  private _subscribe(): void {
+    const hass = this.hass;
+    if (!hass || !this.zone || !this._profile) {
       // Defensive: a misconfigured or torn-down element should never sit
       // in the "Loading…" state. Callers always check these conditions
       // before us, so this branch is unreachable in practice.
@@ -523,57 +522,47 @@ export class ComfortBandScheduleTab extends LitElement {
     // (#144). Nothing would close a subscription opened now. Back on the
     // page, `connectedCallback` subscribes.
     if (!this.isConnected) return;
-    const gen = ++this._subscribeGen;
     const zone = this.zone;
     const profile = this._profile;
-    // Only show the loading state when we have nothing to display. On a
-    // reconnect keep the data visible so the tab doesn't flash empty; a
-    // change of profile or room has emptied it already, so the new one
-    // loads (#46, #49).
+    // Only show the loading state when we have nothing to display: back on
+    // the page, the data stays so the tab doesn't flash empty. A change of
+    // profile or room has emptied it already, so the new one loads (#46,
+    // #49).
     if (this._transitions.length === 0) this._loading = true;
     this._error = null;
-    try {
-      const unsub = await subscribeSchedule(this.hass, { zone, profile }, (schedule) => {
-        if (gen !== this._subscribeGen) return;
-        this._listZone = zone;
-        this._listProfile = profile;
-        // Sort defensively — the backend normalises and sorts on every
-        // write, but the WS payload type is `Transition[]` with no order
-        // guarantee, and the list view below renders straight from this
-        // array.
-        this._held = schedule?.baseline ? [...schedule.baseline].sort(compareTransitions) : [];
-        this._heard++;
-        this._transitions = this._held;
-        this._loading = false;
-      });
-      if (gen !== this._subscribeGen) {
-        // Superseded while awaiting the round-trip — release the
-        // dangling server-side subscription instead of leaking it.
-        unsub();
-        return;
-      }
-      this._unsub = unsub;
-    } catch (err) {
-      if (gen !== this._subscribeGen) return;
-      this._error = refusalWords('Failed to load schedule', err);
-      this._loading = false;
-    }
+    this._unsub = follow<ProfileSchedule | null>(
+      hass.connection,
+      (event) => subscribeSchedule(hass, { zone, profile }, event),
+      {
+        event: (schedule) => {
+          this._listZone = zone;
+          this._listProfile = profile;
+          // Sort defensively — the backend normalises and sorts on every
+          // write, but the WS payload type is `Transition[]` with no order
+          // guarantee, and the list view below renders straight from this
+          // array.
+          this._held = schedule?.baseline ? [...schedule.baseline].sort(compareTransitions) : [];
+          this._heard++;
+          this._transitions = this._held;
+          this._error = null;
+          this._loading = false;
+        },
+        refused: (err) => {
+          this._error = refusalWords('Failed to load schedule', err);
+          this._loading = false;
+        },
+      },
+    );
   }
 
   private _unsubscribe(): void {
-    // Bumping the gen here (in addition to `_subscribe()`'s bump) is
-    // load-bearing: it invalidates an in-flight subscribe whose
-    // `await subscribeSchedule(...)` may resolve after we've already
-    // unsubscribed. Without it, the resolved handle would overwrite
-    // `_unsub` for an element that already tore itself down.
-    this._subscribeGen++;
     this._unsub?.();
     this._unsub = undefined;
   }
 
-  private _resubscribe(): Promise<void> {
+  private _resubscribe(): void {
     this._unsubscribe();
-    return this._subscribe();
+    this._subscribe();
   }
 
   // ----- list interaction handlers -----
@@ -774,8 +763,8 @@ export class ComfortBandScheduleTab extends LitElement {
         profile: this._profile,
         transitions,
       });
-      // HA sends the list after each save, but not if the tab has stopped
-      // following it (#151).
+      // HA sends the list after each save, but not while it refuses to let
+      // the tab follow it (#151).
       if (this._heard === heard) this._held = transitions;
     } catch (err) {
       // Put back only if nothing has replaced it since: another profile's

@@ -57,11 +57,17 @@ export interface AreaRegistryEntry {
 
 export type UnsubscribeFunc = () => void;
 
+/** The parts the card uses of HA's websocket connection. All but
+ *  `subscribeMessage` are optional in test fixtures. */
 export interface HassConnection {
+  readonly connected?: boolean;
   subscribeMessage<T>(
     callback: (event: T) => void,
     msg: { type: string } & Record<string, unknown>,
+    options?: { resubscribe?: boolean },
   ): Promise<UnsubscribeFunc>;
+  addEventListener?(type: 'ready' | 'disconnected', callback: () => void): void;
+  removeEventListener?(type: 'ready' | 'disconnected', callback: () => void): void;
 }
 
 export interface HomeAssistant {

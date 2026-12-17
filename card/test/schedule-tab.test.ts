@@ -917,9 +917,8 @@ describe('comfort-band-schedule-tab', () => {
     expect(subscribeMessage).toHaveBeenCalledTimes(2);
     expect(firstUnsub).not.toHaveBeenCalled();
 
-    // Now resolve the first subscribe with its unsub handle. Because the gen
-    // counter has advanced, the subscribe must tear itself down rather than
-    // overwriting `_unsub`.
+    // Now resolve the first subscribe with its unsub handle. The tab has
+    // stopped following that one, so it must be let go.
     resolveFirst!(firstUnsub);
     await new Promise((r) => setTimeout(r, 0));
 
