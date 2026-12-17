@@ -1,4 +1,4 @@
-import { afterEach, describe, it, expect, vi } from 'vitest';
+import { afterEach, describe, it, expect, onTestFinished, vi } from 'vitest';
 import '../src/tabs/schedule-tab.js';
 import type { ComfortBandScheduleTab } from '../src/tabs/schedule-tab.js';
 import type {
@@ -179,10 +179,10 @@ describe.each(CHANGES)('comfort-band-schedule-tab, %s refused', (_what, change, 
     const el = await editing(hass);
     await change(el);
     const focus = vi.spyOn(HTMLElement.prototype, 'focus');
+    onTestFinished(() => focus.mockRestore());
     calls[0]!.refuse();
     await settle(el);
     const how = focus.mock.calls.filter((_, i) => focus.mock.contexts[i] === notice(el));
-    focus.mockRestore();
     // Focus scrolls to it, unless told not to.
     expect(how).toEqual([[]]);
   });
