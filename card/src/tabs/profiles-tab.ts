@@ -322,6 +322,8 @@ export class ComfortBandProfilesTab extends LitElement {
         margin: 0 0 var(--cb-gap-md);
         font-size: 13px;
         color: var(--cb-text-secondary);
+        /* A profile's name can be long, with no space (#150). */
+        overflow-wrap: anywhere;
       }
       .confirm-actions {
         display: flex;
