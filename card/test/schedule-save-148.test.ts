@@ -441,6 +441,300 @@ describe('comfort-band-schedule-tab with a save still waiting', () => {
   });
 });
 
+/** What has focus, as its row and its words. */
+function focused(el: ComfortBandScheduleTab): string {
+  const on = root(el).activeElement;
+  const row = on?.closest('li.row');
+  const at = row?.classList.contains('confirm') ? 'question' : (row?.getAttribute('data-at') ?? '');
+  return `${at} ${on?.localName === 'li' ? 'row' : (text(on) ?? 'nothing')}`.trim();
+}
+
+// #153: what a save still waiting did to the next change.
+describe('comfort-band-schedule-tab, focus after a delete', () => {
+  it('goes to Add as the row goes, not once HA answers', async () => {
+    const { hass, calls } = setup();
+    const el = await editing(hass);
+    await remove(el, '12:00');
+    expect(focused(el)).toBe('+ Add a change');
+    root(el).querySelector<HTMLElement>('li.row[data-at="06:00"]')!.focus();
+    calls[0]!.accept();
+    await settle(el);
+    expect(focused(el)).toBe('06:00 row');
+  });
+
+  it('stays on the next question as HA accepts the first', async () => {
+    const { hass, calls, send } = setup();
+    const el = await editing(hass);
+    await remove(el, '12:00');
+    await press(el, 'Delete', '22:00');
+    expect(focused(el)).toBe('question Cancel');
+    send([HOME[0]!, HOME[2]!]);
+    calls[0]!.accept();
+    await settle(el);
+    expect(focused(el)).toBe('question Cancel');
+    // Its own answer still goes back to its row.
+    await press(el, 'Cancel');
+    expect(focused(el)).toBe('22:00 Delete');
+  });
+});
+
+/** Moves the change at `from` to `to.at`, with `to`'s range. */
+async function move(el: ComfortBandScheduleTab, from: string, to: Transition): Promise<void> {
+  await press(el, 'Edit', from);
+  await fromForm(el, 'dialog-save', { transition: to });
+}
+
+/** What can wait for HA, making a change at 09:00 that a form's opened on. */
+const UNSAVED: Array<[string, (el: ComfortBandScheduleTab) => Promise<void>, Transition[]]> = [
+  ['a move', (el) => move(el, '12:00', NEW), HOME],
+  [
+    'a move, then new temperatures',
+    async (el) => {
+      await move(el, '12:00', NEW);
+      await move(el, '09:00', { ...NEW, low: 21 });
+    },
+    HOME,
+  ],
+  [
+    'two moves',
+    async (el) => {
+      await move(el, '12:00', { ...NEW, at: '10:00' });
+      await move(el, '10:00', NEW);
+    },
+    HOME,
+  ],
+  [
+    'a move, then a delete elsewhere',
+    async (el) => {
+      await move(el, '12:00', NEW);
+      await remove(el, '22:00');
+    },
+    HOME,
+  ],
+  [
+    'a move onto another change',
+    (el) => move(el, '12:00', NEW),
+    [HOME[0]!, { at: '09:00', low: 15, high: 30 }, ...HOME.slice(1)],
+  ],
+  [
+    'an added change',
+    async (el) => {
+      await press(el, '+ Add a change');
+      await fromForm(el, 'dialog-save', { transition: NEW });
+    },
+    HOME,
+  ],
+];
+
+describe.each(UNSAVED)(
+  'comfort-band-schedule-tab, a form open on %s HA then refuses',
+  (_what, change, list) => {
+    // Saving it could add a second change beside the one put back, or write
+    // over another.
+    it('closes, with the schedule as it was and why above it', async () => {
+      const { hass, calls } = setup(list);
+      const el = await editing(hass);
+      await change(el);
+      await press(el, 'Edit', '09:00');
+      expect(form(el)).not.toBeNull();
+      const saves = calls.length;
+      for (const call of calls) call.refuse();
+      await settle(el);
+      expect(form(el)).toBeNull();
+      expect(rows(el)).toEqual(times(list));
+      expect(text(notice(el))).toBe(FAILED);
+      expect(root(el).activeElement).toBe(notice(el));
+      expect(calls).toHaveLength(saves);
+      // The list can still be changed.
+      expect(root(el).querySelector('li.row button.danger')).not.toBeNull();
+    });
+
+    it('stays open if HA accepts it', async () => {
+      const { hass, calls, send } = setup(list);
+      const el = await editing(hass);
+      await change(el);
+      await press(el, 'Edit', '09:00');
+      const open = form(el);
+      // As HA does: its list, then its answer.
+      for (const call of calls) {
+        send(call.list.map((t) => ({ ...t })));
+        call.accept();
+      }
+      await settle(el);
+      expect(open).not.toBeNull();
+      expect(form(el)).toBe(open);
+    });
+  },
+);
+
+describe('comfort-band-schedule-tab, a form open as an earlier save fails', () => {
+  it.each<[string, (el: ComfortBandScheduleTab) => Promise<void>]>([
+    ['a move', UNSAVED[0]![1]],
+    ['a move that keeps its temperatures', (el) => move(el, '12:00', { ...HOME[1]!, at: '09:00' })],
+    ['an added change', UNSAVED.at(-1)![1]],
+  ])('closes on %s if HA has sent its list since, without it', async (_what, change) => {
+    const { hass, calls, send } = setup();
+    const el = await editing(hass);
+    await change(el);
+    await press(el, 'Edit', '09:00');
+    send([...HOME]);
+    await settle(el);
+    expect(form(el)).not.toBeNull();
+    calls[0]!.refuse();
+    await settle(el);
+    expect(form(el)).toBeNull();
+    expect(rows(el)).toEqual(['06:00', '12:00', '22:00']);
+    expect(text(notice(el))).toBe(FAILED);
+  });
+
+  // A later save had it, so the form stayed; HA's list since hasn't.
+  it('closes on a move as a delete after it fails, if HA’s list hasn’t it', async () => {
+    const { hass, calls, send } = setup();
+    const el = await editing(hass);
+    await move(el, '12:00', NEW);
+    await remove(el, '22:00');
+    await press(el, 'Edit', '09:00');
+    calls[0]!.refuse();
+    await settle(el);
+    expect(form(el)).not.toBeNull();
+    send([...HOME]);
+    calls[1]!.refuse();
+    await settle(el);
+    expect(form(el)).toBeNull();
+    expect(rows(el)).toEqual(['06:00', '12:00', '22:00']);
+    expect(text(notice(el))).toBe(FAILED);
+  });
+
+  // HA sends the list before it answers the save, and the connection can go
+  // in between.
+  it('stays if HA has the change it’s on after all', async () => {
+    const { hass, calls, send } = setup();
+    const el = await editing(hass);
+    await move(el, '12:00', NEW);
+    await press(el, 'Edit', '09:00');
+    send([HOME[0]!, { ...NEW }, HOME[2]!]);
+    calls[0]!.refuse();
+    await settle(el);
+    expect(form(el)).not.toBeNull();
+    await fromForm(el, 'dialog-save', { transition: { ...NEW, at: '10:00' } });
+    expect(times(calls[1]!.list)).toEqual(['06:00', '10:00', '22:00']);
+  });
+
+  it.each<[string, (el: ComfortBandScheduleTab) => Promise<void>]>([
+    ['saved again as it was', (el) => move(el, '12:00', { ...HOME[1]! })],
+    [
+      'moved and moved back',
+      async (el) => {
+        await move(el, '12:00', NEW);
+        await move(el, '09:00', { ...HOME[1]! });
+      },
+    ],
+  ])('stays on a change %s', async (_what, change) => {
+    const { hass, calls } = setup();
+    const el = await editing(hass);
+    await change(el);
+    await press(el, 'Edit', '12:00');
+    for (const call of calls) call.refuse();
+    await settle(el);
+    expect(form(el)).not.toBeNull();
+    await fromForm(el, 'dialog-save', { transition: NEW });
+    expect(times(calls.at(-1)!.list)).toEqual(['06:00', '09:00', '22:00']);
+  });
+
+  it.each(['low', 'high'] as const)('closes if HA’s list has another %s for it', async (end) => {
+    const { hass, calls, send } = setup();
+    const el = await editing(hass);
+    await move(el, '12:00', NEW);
+    await press(el, 'Edit', '09:00');
+    send([HOME[0]!, { ...NEW, [end]: NEW[end] + 1 }, HOME[2]!]);
+    calls[0]!.refuse();
+    await settle(el);
+    expect(form(el)).toBeNull();
+  });
+
+  it('stays if a later save still has the change it’s on', async () => {
+    const { hass, calls } = setup();
+    const el = await editing(hass);
+    await move(el, '12:00', NEW);
+    await remove(el, '22:00');
+    await press(el, 'Edit', '09:00');
+    calls[0]!.refuse();
+    calls[1]!.accept();
+    await settle(el);
+    expect(form(el)).not.toBeNull();
+    await fromForm(el, 'dialog-save', { transition: { ...NEW, at: '10:00' } });
+    expect(times(calls[2]!.list)).toEqual(['06:00', '10:00']);
+  });
+
+  it.each([
+    ['an edit’s', 'Edit', '06:00'],
+    ['an added change’s', '+ Add a change', undefined],
+  ])('keeps what’s typed in %s', async (_whose, label, at) => {
+    const { hass, calls, send } = setup();
+    const el = await editing(hass);
+    await move(el, '12:00', NEW);
+    await remove(el, '22:00');
+    await press(el, label, at);
+    const input = form(el)!.shadowRoot!.querySelector<HTMLInputElement>('input[name="at"]')!;
+    input.value = '07:30';
+    input.dispatchEvent(new Event('input'));
+    // With a later save still waiting, then with the list put back.
+    for (const call of calls) {
+      call.refuse();
+      await settle(el);
+      expect(form(el)!.shadowRoot!.querySelector('input[name="at"]')).toBe(input);
+      expect(input.value).toBe('07:30');
+    }
+    // And with HA's list, the same changes as new objects.
+    send(HOME.map((t) => ({ ...t })));
+    await settle(el);
+    expect(input.isConnected).toBe(true);
+    expect(input.value).toBe('07:30');
+  });
+
+  it('stays if it’s on another change, and HA has sent its list since', async () => {
+    const { hass, calls, send } = setup();
+    const el = await editing(hass);
+    await move(el, '12:00', NEW);
+    await press(el, 'Edit', '06:00');
+    send(HOME.map((t) => ({ ...t })));
+    await settle(el);
+    calls[0]!.refuse();
+    await settle(el);
+    expect(form(el)).not.toBeNull();
+    await fromForm(el, 'dialog-save', { transition: { ...HOME[0]!, at: '07:00' } });
+    expect(times(calls[1]!.list)).toEqual(['07:00', '12:00', '22:00']);
+  });
+
+  it('takes a delete question left behind it away', async () => {
+    const { hass, calls } = setup();
+    const el = await editing(hass);
+    await remove(el, '12:00');
+    await press(el, 'Delete', '22:00');
+    await press(el, '+ Add a change');
+    calls[0]!.refuse();
+    await settle(el);
+    await fromForm(el, 'dialog-cancel');
+    expect(question(el)).toBeNull();
+    expect(rows(el)).toEqual(['06:00', '12:00', '22:00']);
+    expect(text(notice(el))).toBe(FAILED);
+  });
+});
+
+describe('comfort-band-schedule-tab, the notice after a refused save', () => {
+  it('stays through Done and Edit schedule', async () => {
+    const { hass, calls } = setup();
+    const el = await editing(hass);
+    await remove(el, '12:00');
+    calls[0]!.refuse();
+    await settle(el);
+    for (const label of ['Done', 'Edit schedule']) {
+      await press(el, label);
+      expect(text(notice(el))).toBe(FAILED);
+    }
+  });
+});
+
 describe('comfort-band-schedule-tab with a schedule HA won’t load', () => {
   it('shows only why', async () => {
     const { hass } = setup();
