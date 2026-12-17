@@ -125,6 +125,45 @@ describe('a form on a change that another card has moved or deleted (#159)', () 
     });
   });
 
+  it.each<[string, string, string]>([
+    ['only a temperature', 'low', '19.5'],
+    ['the time it was moved to', 'at', '13:00'],
+  ])('writes nothing with %s typed, however often it’s saved', async (_what, name, value) => {
+    const { hass, saved, send } = setup();
+    const el = await editing(hass);
+    await press(el, row(el, '12:00'), 'Edit');
+    await type(el, name, value);
+    send(MOVED);
+    await settle(el);
+    for (let i = 0; i < 3; i++) {
+      await inForm(el, 'Save');
+      expect(saved).toEqual([]);
+      expect(text(error(el))).toBe(GONE);
+    }
+  });
+
+  it('leaves focus on Add once it’s cancelled, its row gone', async () => {
+    const { hass, send } = setup();
+    const el = await editing(hass);
+    await press(el, row(el, '12:00'), 'Edit');
+    send(MOVED);
+    await settle(el);
+    await inForm(el, 'Save');
+    await inForm(el, 'Cancel');
+    expect(text(el.shadowRoot!.activeElement)).toBe('+ Add a change');
+  });
+
+  it('deletes a change that another card has given another range', async () => {
+    const { hass, saved, send } = setup();
+    const el = await editing(hass);
+    await press(el, row(el, '12:00'), 'Edit');
+    send([HOME[0]!, { at: '12:00', low: 20, high: 21 }, HOME[2]!]);
+    await settle(el);
+    await inForm(el, 'Delete');
+    expect(form(el)).toBeNull();
+    expect(saved).toEqual([[HOME[0], HOME[2]]]);
+  });
+
   // Its time is the same, so there's one to replace.
   it('saves over a change that another card has given another range', async () => {
     const { hass, saved, send } = setup();

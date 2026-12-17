@@ -3221,7 +3221,8 @@ let We = class extends Ae {
   // ----- dialog handlers -----
   /** Whether the change the form is on has gone from the list, as another
    *  card has moved or deleted it, say. Saving the form would add a second
-   *  one (#159). The form stays, with what's typed, and says so. */
+   *  one (#159). The form stays, with what's typed, and says so. Another
+   *  change that has since taken its time can't be told from it. */
   _gone(e) {
     const t = this._editing;
     return !t || this._transitions.some((n) => n.at === t.at) ? !1 : (e.target.refuse(pd), !0);

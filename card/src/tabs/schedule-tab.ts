@@ -658,7 +658,8 @@ export class ComfortBandScheduleTab extends LitElement {
 
   /** Whether the change the form is on has gone from the list, as another
    *  card has moved or deleted it, say. Saving the form would add a second
-   *  one (#159). The form stays, with what's typed, and says so. */
+   *  one (#159). The form stays, with what's typed, and says so. Another
+   *  change that has since taken its time can't be told from it. */
   private _gone(event: Event): boolean {
     const on = this._editing;
     if (!on || this._transitions.some((t) => t.at === on.at)) return false;
@@ -788,8 +789,8 @@ export class ComfortBandScheduleTab extends LitElement {
       // failed too (#148).
       if (this._transitions === transitions) this._transitions = this._held;
       // A form open on a change that's no longer in the list closes. Moved
-      // from 12:00 to 09:00, say, the change is back at 12:00, and saving the
-      // form would add a second one (#153).
+      // from 12:00 to 09:00, say, the change is back at 12:00, and the form
+      // has nothing to save over (#153).
       const on = this._editing;
       const listed = this._transitions.some(
         (t) => t.at === on?.at && t.low === on.low && t.high === on.high,
