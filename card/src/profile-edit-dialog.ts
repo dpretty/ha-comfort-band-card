@@ -58,6 +58,9 @@ export class ProfileEditDialog extends LitElement {
         margin: 0 0 var(--cb-gap-md);
         font-size: 12px;
         color: var(--cb-text-secondary);
+        /* Names a profile, as the error does: up to 64 characters, with
+           maybe no space to wrap at (#150). */
+        overflow-wrap: anywhere;
       }
       label {
         display: flex;
@@ -96,6 +99,7 @@ export class ProfileEditDialog extends LitElement {
       .error {
         color: var(--error-color, #b71c1c);
         font-size: 12px;
+        overflow-wrap: anywhere;
         margin-bottom: var(--cb-gap-sm);
       }
       .actions {
