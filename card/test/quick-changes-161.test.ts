@@ -210,6 +210,32 @@ describe('changes made quickly, one after another (#161)', () => {
     expect(times(saved[2])).toEqual(['12:00', '15:00', '21:00']);
   });
 
+  it('keeps them as one is deleted from its form', async () => {
+    const { hass, saved, take } = setup();
+    const el = await editing(hass);
+    await remove(el, '06:00');
+    await remove(el, '22:00');
+    take(0);
+    await settle(el);
+    await press(el, row(el, '12:00'), 'Edit');
+    await inForm(el, 'Delete');
+    expect(saved[2]).toEqual([]);
+  });
+
+  // At the same time, the second would replace the first.
+  it('starts a second one added after the first', async () => {
+    const { hass, take } = setup();
+    const el = await editing(hass);
+    await remove(el, '06:00');
+    await press(el, el.shadowRoot!, '+ Add a change');
+    expect(field(el, 'at').value).toBe('22:15');
+    await inForm(el, 'Save');
+    take(0);
+    await settle(el);
+    await press(el, el.shadowRoot!, '+ Add a change');
+    expect(field(el, 'at').value).toBe('22:30');
+  });
+
   it('leaves a delete question up, with focus on it', async () => {
     const { hass, take } = setup();
     const el = await editing(hass);
