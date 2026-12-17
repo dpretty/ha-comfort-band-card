@@ -82,8 +82,9 @@ export async function subscribeHistory(
 
   return hass.connection.subscribeMessage<HistoryStreamEvent>(
     (event) => {
-      // None, where HA has no history for these entities: its first event is
-      // always what it has, and says so when that's nothing (#149).
+      // An empty first event is HA saying it has none to give (#149): none
+      // recorded, or none this user may see. What it has yet to write to its
+      // database follows at once.
       const states = event.states ?? {};
       const cutoff = (Date.now() - hours * 60 * 60 * 1000) / 1000;
       for (const [entityId, points] of Object.entries(states)) {

@@ -131,7 +131,7 @@ export class ComfortBandHistoryChart extends ComfortBandChartBase {
   /** How many hours back the chart shows (#34). */
   @state() private _hours: number = HOURS_TO_SHOW;
   /** A range picked while a chart is drawn: it stays until the new
-   *  range's history arrives, the readout saying it's loading. Not for a
+   *  range's history arrives, the readout saying it's awaited. Not for a
    *  change of entities: that shows the loading message. */
   @state() private _switching = false;
   /** HA was asked `OVERDUE_MS` ago, which matters only while the chart's

@@ -1,13 +1,14 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import '../src/history-chart.js';
 import { OVERDUE_MS, type ComfortBandHistoryChart } from '../src/history-chart.js';
+import { ASK_AGAIN_MS } from '../src/follow.js';
 import type { HassConnection, HomeAssistant } from '../src/types.js';
 import { captureSubscription, mount, teardown } from './_fixture.js';
 import { plots } from './_uplot.js';
 
 // HA can accept the request for history and then fail: its library tells the
-// card nothing, and the chart said "Loading…" for ever. It did too where HA
-// had no history to send, which HA does say (#149).
+// card nothing, and the chart said "Loading…" for ever. Where HA had no
+// history to send, which HA does say, it did until something changed (#149).
 
 vi.mock('uplot', async () => ({ default: (await import('./_uplot.js')).StandIn }));
 
@@ -78,6 +79,10 @@ const status = (el: ComfortBandHistoryChart) => all(el, '.status');
 const readout = (el: ComfortBandHistoryChart) => all(el, '.readout')[0];
 
 describe('HA sends no history (#149)', () => {
+  it('waits 15 seconds, as the README says', () => {
+    expect(OVERDUE_MS).toBe(15_000);
+  });
+
   it('says so after a while, and not before', async () => {
     const { el } = await asked();
     await after(el, OVERDUE_MS - 1);
@@ -162,6 +167,15 @@ describe('HA sends no history (#149)', () => {
     await after(el, 1);
     expect(status(el)).toEqual([silent('24 hours')]);
   });
+
+  // HA can give a card a new `hass` as it hides it (#144).
+  it('doesn’t wait where it’s given a new hass off the page', async () => {
+    const { el, sub } = await asked();
+    el.remove();
+    el.hass = makeHass(sub.connection);
+    await after(el, 0);
+    expect(vi.getTimerCount()).toBe(0);
+  });
 });
 
 describe('HA has no history (#149)', () => {
@@ -182,6 +196,44 @@ describe('HA has no history (#149)', () => {
     const { el, sub } = await asked();
     sub.emit(history());
     await pick(el, '6 hours');
+    sub.emit({ states: {} });
+    await after(el, 0);
+    expect(status(el)).toEqual([NONE]);
+    expect(readout(el)).toBe('');
+  });
+
+  it('says only that, where HA refused before', async () => {
+    const sub = captureSubscription();
+    let asks = 0;
+    const { el } = await asked({
+      ...sub.connection,
+      subscribeMessage: (...args: Parameters<HassConnection['subscribeMessage']>) =>
+        asks++ === 0
+          ? Promise.reject({ code: 'unknown_command', message: 'Unknown command.' })
+          : sub.connection.subscribeMessage(...args),
+    } as HassConnection);
+    expect(status(el)).toEqual([expect.stringContaining('Unknown command.')]);
+    await after(el, ASK_AGAIN_MS);
+    sub.emit({ states: {} });
+    await after(el, 0);
+    expect(status(el)).toEqual([NONE]);
+  });
+
+  it('says so once the connection is back, in place of the chart', async () => {
+    const heard = new Map<string, () => void>();
+    const sub = captureSubscription();
+    const { el } = await asked({
+      ...sub.connection,
+      addEventListener: (type: string, go: () => void) => heard.set(type, go),
+      removeEventListener: () => {},
+    } as unknown as HassConnection);
+    sub.emit(history());
+    await after(el, 0);
+    expect(readout(el)).toBe('Now · Room 21.3°');
+    heard.get('disconnected')!();
+    heard.get('ready')!();
+    await after(el, 0);
+    expect(readout(el)).toBe('Now · Room 21.3°');
     sub.emit({ states: {} });
     await after(el, 0);
     expect(status(el)).toEqual([NONE]);

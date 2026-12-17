@@ -312,11 +312,8 @@ describe('history-data: subscribeHistory', () => {
   });
 
   it('notifies the callback on an empty batch after data has accumulated', async () => {
-    // HA sometimes emits an empty `states: {}` batch when the
-    // coalescing window produced no significant changes. Once the
-    // running snapshot has some data, an empty batch still fires the
-    // callback (with the snapshot unchanged) so consumers don't go
-    // stale waiting for a delta — `merged` is still the latest truth.
+    // HA doesn't send one then today. If it did, the snapshot is still the
+    // latest there is, so the callback gets it again, unchanged.
     const sub = captureSubscription();
     let calls = 0;
     await subscribeHistory(makeHass(sub.connection), ['sensor.a'], 24, () => {
@@ -330,8 +327,8 @@ describe('history-data: subscribeHistory', () => {
   });
 
   it('notifies the callback on an empty first batch: HA has no history', async () => {
-    // HA's first event is always what it has recorded, so an empty one
-    // isn't a heartbeat ahead of it (#149).
+    // HA's first event is what it has recorded, so an empty one isn't a
+    // heartbeat ahead of it (#149).
     const sub = captureSubscription();
     const got: string[][] = [];
     await subscribeHistory(makeHass(sub.connection), ['sensor.a'], 24, (response) => {
