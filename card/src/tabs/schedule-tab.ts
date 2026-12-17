@@ -773,16 +773,13 @@ export class ComfortBandScheduleTab extends LitElement {
       // or room's list, or HA's own answer, is the list to keep (#46 review).
       // Not the one before this change, which can hold an earlier change that
       // failed too (#148).
-      const putBack = this._transitions === transitions;
-      if (putBack) this._transitions = this._held;
+      if (this._transitions === transitions) this._transitions = this._held;
       // A form open on a change that's no longer in the list closes. Moved
       // from 12:00 to 09:00, say, the change is back at 12:00, and saving the
-      // form would add a second one (#153). Put back, the list has the same
-      // objects for the changes it still has; a list HA has sent since has
-      // new ones.
+      // form would add a second one (#153).
       const on = this._editing;
       const listed = this._transitions.some(
-        (t) => t === on || (!putBack && t.at === on?.at && t.low === on.low && t.high === on.high),
+        (t) => t.at === on?.at && t.low === on.low && t.high === on.high,
       );
       if (on && !listed) {
         this._mode = 'list';

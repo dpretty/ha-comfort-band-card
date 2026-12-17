@@ -517,11 +517,6 @@ const UNSAVED: Array<[string, (el: ComfortBandScheduleTab) => Promise<void>, Tra
     [HOME[0]!, { at: '09:00', low: 15, high: 30 }, ...HOME.slice(1)],
   ],
   [
-    'a move onto one just like it',
-    (el) => move(el, '12:00', NEW),
-    [HOME[0]!, { ...NEW }, ...HOME.slice(1)],
-  ],
-  [
     'an added change',
     async (el) => {
       await press(el, '+ Add a change');
@@ -555,12 +550,16 @@ describe.each(UNSAVED)(
     });
 
     it('stays open if HA accepts it', async () => {
-      const { hass, calls } = setup(list);
+      const { hass, calls, send } = setup(list);
       const el = await editing(hass);
       await change(el);
       await press(el, 'Edit', '09:00');
       const open = form(el);
-      for (const call of calls) call.accept();
+      // As HA does: its list, then its answer.
+      for (const call of calls) {
+        send(call.list.map((t) => ({ ...t })));
+        call.accept();
+      }
       await settle(el);
       expect(open).not.toBeNull();
       expect(form(el)).toBe(open);
@@ -571,6 +570,7 @@ describe.each(UNSAVED)(
 describe('comfort-band-schedule-tab, a form open as an earlier save fails', () => {
   it.each<[string, (el: ComfortBandScheduleTab) => Promise<void>]>([
     ['a move', UNSAVED[0]![1]],
+    ['a move that keeps its temperatures', (el) => move(el, '12:00', { ...HOME[1]!, at: '09:00' })],
     ['an added change', UNSAVED.at(-1)![1]],
   ])('closes on %s if HA has sent its list since, without it', async (_what, change) => {
     const { hass, calls, send } = setup();
@@ -618,6 +618,27 @@ describe('comfort-band-schedule-tab, a form open as an earlier save fails', () =
     expect(form(el)).not.toBeNull();
     await fromForm(el, 'dialog-save', { transition: { ...NEW, at: '10:00' } });
     expect(times(calls[1]!.list)).toEqual(['06:00', '10:00', '22:00']);
+  });
+
+  it.each<[string, (el: ComfortBandScheduleTab) => Promise<void>]>([
+    ['saved again as it was', (el) => move(el, '12:00', { ...HOME[1]! })],
+    [
+      'moved and moved back',
+      async (el) => {
+        await move(el, '12:00', NEW);
+        await move(el, '09:00', { ...HOME[1]! });
+      },
+    ],
+  ])('stays on a change %s', async (_what, change) => {
+    const { hass, calls } = setup();
+    const el = await editing(hass);
+    await change(el);
+    await press(el, 'Edit', '12:00');
+    for (const call of calls) call.refuse();
+    await settle(el);
+    expect(form(el)).not.toBeNull();
+    await fromForm(el, 'dialog-save', { transition: NEW });
+    expect(times(calls.at(-1)!.list)).toEqual(['06:00', '09:00', '22:00']);
   });
 
   it.each(['low', 'high'] as const)('closes if HA’s list has another %s for it', async (end) => {

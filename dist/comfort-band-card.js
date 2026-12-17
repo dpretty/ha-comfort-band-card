@@ -3250,12 +3250,11 @@ let We = class extends Ae {
         transitions: e
       }), this._heard === t && (this._held = e);
     } catch (n) {
-      const i = this._transitions === e;
-      i && (this._transitions = this._held);
-      const o = this._editing, s = this._transitions.some(
-        (r) => r === o || !i && r.at === (o == null ? void 0 : o.at) && r.low === o.low && r.high === o.high
+      this._transitions === e && (this._transitions = this._held);
+      const i = this._editing, o = this._transitions.some(
+        (s) => s.at === (i == null ? void 0 : i.at) && s.low === i.low && s.high === i.high
       );
-      o && !s && (this._mode = "list", this._editing = null), this._profileNotice = Ei("Failed to save schedule", n), this._confirmingDeleteAt = null, this._focusTrigger = null, this._focusNotice = !0;
+      i && !o && (this._mode = "list", this._editing = null), this._profileNotice = Ei("Failed to save schedule", n), this._confirmingDeleteAt = null, this._focusTrigger = null, this._focusNotice = !0;
     }
   }
   render() {
