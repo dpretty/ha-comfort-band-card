@@ -164,6 +164,7 @@ describe('a form on a change that another card has moved or deleted (#159)', () 
       const ha = setup();
       const el = await editing(ha.hass);
       await press(el, row(el, '12:00'), 'Edit');
+      await type(el, 'at', '11:00');
       ha.send(MOVED);
       await settle(el);
       await inForm(el, 'Save');
@@ -178,6 +179,13 @@ describe('a form on a change that another card has moved or deleted (#159)', () 
       await inForm(el, 'Delete');
       expect(form(el)).toBeNull();
       expect(saved).toEqual([DELETED]);
+    });
+
+    it('can be saved', async () => {
+      const { el, saved } = await back();
+      await inForm(el, 'Save');
+      expect(form(el)).toBeNull();
+      expect(saved).toEqual([[HOME[0], { ...HOME[1], at: '11:00' }, HOME[2]]]);
     });
 
     it('takes focus back on Cancel', async () => {
