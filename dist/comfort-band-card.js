@@ -3159,7 +3159,7 @@ function el(e) {
 }
 let We = class extends Te {
   constructor() {
-    super(...arguments), this.zone = "", this._editingList = !1, this._now = Date.now(), this._clock = null, this._scheduled = null, this._focusAfterMode = null, this._profile = "", this._listProfile = "", this._listZone = "", this._profileNotice = null, this._focusNotice = !1, this._inRow = !1, this._transitions = [], this._held = [], this._sent = [], this._heard = 0, this._loading = !1, this._error = null, this._mode = "list", this._editing = null, this._confirmingDeleteAt = null, this._adding = null, this._focusTrigger = null, this._onEditSchedule = () => {
+    super(...arguments), this.zone = "", this._editingList = !1, this._now = Date.now(), this._clock = null, this._scheduled = null, this._focusAfterMode = null, this._profile = "", this._listProfile = "", this._listZone = "", this._profileNotice = null, this._focusNotice = !1, this._hadFocus = !1, this._transitions = [], this._held = [], this._sent = [], this._heard = 0, this._loading = !1, this._error = null, this._mode = "list", this._editing = null, this._confirmingDeleteAt = null, this._adding = null, this._focusTrigger = null, this._onEditSchedule = () => {
       this._editingList = !0, this._focusAfterMode = "add";
     }, this._onDoneEditing = () => {
       this._editingList = !1, this._confirmingDeleteAt = null, this._focusAfterMode = "edit";
@@ -3217,13 +3217,13 @@ let We = class extends Te {
     };
   }
   willUpdate(e) {
-    var n, i;
-    if (this._inRow = !!((i = (n = this.shadowRoot) == null ? void 0 : n.activeElement) != null && i.closest("li.row")), e.has("hass") && (this._now = Date.now()), e.has("zone") && (this._scheduled = null), this.hass && this.entities) {
-      const o = Li(this.hass, this.entities).scheduled;
-      o !== null && (this._scheduled = o);
+    var n;
+    if (this._hadFocus = !!((n = this.shadowRoot) != null && n.activeElement), e.has("hass") && (this._now = Date.now()), e.has("zone") && (this._scheduled = null), this.hass && this.entities) {
+      const i = Li(this.hass, this.entities).scheduled;
+      i !== null && (this._scheduled = i);
     }
     const t = e;
-    (t.has("_mode") && this._mode !== "list" || t.has("_confirmingDeleteAt") && this._confirmingDeleteAt !== null) && (this._profileNotice = null), e.has("hass") && this.hass && this._profile === "" && (this._profile = nl(this.hass) ?? "home", this._subscribe()), e.has("_transitions") && this._confirmingDeleteAt !== null && !this._transitions.some((o) => o.at === this._confirmingDeleteAt) && (this._confirmingDeleteAt = null);
+    (t.has("_mode") && this._mode !== "list" || t.has("_confirmingDeleteAt") && this._confirmingDeleteAt !== null) && (this._profileNotice = null), e.has("hass") && this.hass && this._profile === "" && (this._profile = nl(this.hass) ?? "home", this._subscribe()), e.has("_transitions") && this._confirmingDeleteAt !== null && !this._transitions.some((i) => i.at === this._confirmingDeleteAt) && (this._confirmingDeleteAt = null);
   }
   updated(e) {
     var o, s, r, l;
@@ -3244,7 +3244,7 @@ let We = class extends Te {
         h === "add" ? ".list-toolbar .button.primary" : ".list-toolbar .button.secondary"
       )) == null || l.focus();
     }
-    this._inRow && this.updateComplete.then(() => {
+    this._hadFocus && this.updateComplete.then(() => {
       var h, u, g;
       (h = this.shadowRoot) != null && h.activeElement || (g = (u = this.shadowRoot) == null ? void 0 : u.querySelector(".list-toolbar button.primary")) == null || g.focus();
     });

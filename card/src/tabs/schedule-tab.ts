@@ -145,8 +145,8 @@ export class ComfortBandScheduleTab extends LitElement {
   @state() private _profileNotice: string | null = null;
   /** Whether the notice takes focus once it's on screen. */
   private _focusNotice = false;
-  /** Whether focus was in a row as this update began. */
-  private _inRow = false;
+  /** Whether focus was on the tab as this update began. */
+  private _hadFocus = false;
   @state() private _transitions: Transition[] = [];
   /** The list HA holds, as far as the card knows: the last it sent, or has
    *  accepted from here since. Put back when a save fails. */
@@ -390,7 +390,7 @@ export class ComfortBandScheduleTab extends LitElement {
   ];
 
   protected override willUpdate(changed: PropertyValues<this>): void {
-    this._inRow = !!this.shadowRoot?.activeElement?.closest('li.row');
+    this._hadFocus = !!this.shadowRoot?.activeElement;
     if (changed.has('hass')) this._now = Date.now();
     if (changed.has('zone')) this._scheduled = null;
     if (this.hass && this.entities) {
@@ -480,10 +480,10 @@ export class ComfortBandScheduleTab extends LitElement {
         )
         ?.focus();
     }
-    // The row focus was in has gone, as another card moved or deleted its
-    // change, say: to Add, as when it's deleted here (#158). Once
-    // `_restoreFocus` has had its turn, where that's where focus goes.
-    if (this._inRow) {
+    // What focus was on can have gone, as another card moved or deleted its
+    // change, say. Focus goes to Add then, as when it's deleted here (#158),
+    // unless `_restoreFocus`, which comes first, has sent it elsewhere.
+    if (this._hadFocus) {
       void this.updateComplete.then(() => {
         if (this.shadowRoot?.activeElement) return;
         this.shadowRoot?.querySelector<HTMLElement>('.list-toolbar button.primary')?.focus();
