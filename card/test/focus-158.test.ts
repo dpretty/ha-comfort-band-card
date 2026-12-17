@@ -194,6 +194,32 @@ describe('focus as another card changes the list (#158)', () => {
     });
   });
 
+  it('goes back to a row moved without scrolling to it', async () => {
+    const { hass, send } = setup();
+    const el = await editing(hass);
+    const on = button(row(el, '12:00'), 'Edit');
+    on.focus();
+    const focused = vi.spyOn(on, 'focus');
+    send(THREE('06:00', '09:00', '12:00'));
+    await settle(el);
+    expect(where(el)).toBe('12:00 Edit');
+    expect(focused.mock.calls).toEqual([[{ preventScroll: true }]]);
+  });
+
+  it('isn’t taken back once the user has left', async () => {
+    const { hass, send } = setup();
+    const el = await editing(hass);
+    const on = button(row(el, '12:00'), 'Edit');
+    on.focus();
+    send(EARLIER);
+    await settle(el);
+    expect(el.shadowRoot!.activeElement).toBe(on);
+    on.blur();
+    el.hass = { ...hass };
+    await settle(el);
+    expect(where(el)).toBe('nothing');
+  });
+
   it('stays off the tab, if that’s where it is', async () => {
     const { hass, send } = setup();
     const el = await editing(hass);
