@@ -145,8 +145,8 @@ export class ComfortBandScheduleTab extends LitElement {
   @state() private _profileNotice: string | null = null;
   /** Whether the notice takes focus once it's on screen. */
   private _focusNotice = false;
-  /** Whether focus was on the tab as this update began. */
-  private _hadFocus = false;
+  /** What had focus on the tab as this update began. */
+  private _focused: HTMLElement | null = null;
   @state() private _transitions: Transition[] = [];
   /** The list HA holds, as far as the card knows: the last it sent, or has
    *  accepted from here since. Put back when a save fails. */
@@ -163,9 +163,10 @@ export class ComfortBandScheduleTab extends LitElement {
   @state() private _mode: Mode = 'list';
   @state() private _editing: Transition | null = null;
   /** `at` of the row currently showing the inline delete-confirm UI. Cleared
-   *  by Cancel, by Confirm (before the write), by Done, by a change of
-   *  profile or room (`_dropChange`), by a failed save, or automatically in
-   *  `willUpdate` when a remote write echoes back without the targeted row. */
+   *  by Cancel, by Confirm (before the write), by Done, by a form opening,
+   *  by a change of profile or room (`_dropChange`), by a failed save, or
+   *  automatically in `willUpdate` when a remote write echoes back without
+   *  the targeted row. */
   @state() private _confirmingDeleteAt: string | null = null;
   /** The Add form's starting values, built once when Add is pressed. The
    *  form starts over whenever it's given a new object, so one built on each
@@ -390,7 +391,7 @@ export class ComfortBandScheduleTab extends LitElement {
   ];
 
   protected override willUpdate(changed: PropertyValues<this>): void {
-    this._hadFocus = !!this.shadowRoot?.activeElement;
+    this._focused = (this.shadowRoot?.activeElement as HTMLElement | null | undefined) ?? null;
     if (changed.has('hass')) this._now = Date.now();
     if (changed.has('zone')) this._scheduled = null;
     if (this.hass && this.entities) {
@@ -480,14 +481,23 @@ export class ComfortBandScheduleTab extends LitElement {
         )
         ?.focus();
     }
-    // What focus was on can have gone, as another card moved or deleted its
-    // change, say. Focus goes to Add then, as when it's deleted here (#158),
-    // unless `_restoreFocus`, which comes first, has sent it elsewhere.
-    if (this._hadFocus) {
-      void this.updateComplete.then(() => {
-        if (this.shadowRoot?.activeElement) return;
-        this.shadowRoot?.querySelector<HTMLElement>('.list-toolbar button.primary')?.focus();
-      });
+    // Focus lost as the list was drawn goes back (#158). It doesn't scroll
+    // there: the user can have scrolled on, and another card changed the list.
+    const was = this._focused;
+    if (was && !this.shadowRoot?.activeElement) {
+      if (was.isConnected) {
+        // Its row was moved, as another card moved a change past it.
+        was.focus({ preventScroll: true });
+      } else {
+        // Its change has gone: to Add, as when it's deleted here, unless
+        // `_restoreFocus`, which comes first, has sent focus elsewhere.
+        void this.updateComplete.then(() => {
+          if (this.shadowRoot?.activeElement) return;
+          this.shadowRoot
+            ?.querySelector<HTMLElement>('.list-toolbar button.primary')
+            ?.focus({ preventScroll: true });
+        });
+      }
     }
   }
 
@@ -853,7 +863,7 @@ export class ComfortBandScheduleTab extends LitElement {
       this._focusTrigger = null;
       this._focusNotice = true;
       // Told in the same words as the last, with nothing else changed, it
-      // would take focus only at HA's next reading (#158).
+      // would take focus only at the tab's next update (#158).
       this.requestUpdate();
     }
   }
@@ -982,8 +992,8 @@ export class ComfortBandScheduleTab extends LitElement {
       <ul class="list" role="list">
         ${repeat(
           this._transitions,
-          // By its time, so focus stays with its own change as others come
-          // and go (#158).
+          // By its time, so a change keeps its own row, and focus with it,
+          // as others come and go (#158).
           (t) => t.at,
           (t, i) =>
             this._confirmingDeleteAt === t.at

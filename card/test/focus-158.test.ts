@@ -103,6 +103,9 @@ const question = (el: ComfortBandScheduleTab) =>
 const button = (within: Element, label: string) =>
   Array.from(within.querySelectorAll<HTMLButtonElement>('button')).find((b) => text(b) === label)!;
 
+const THREE = (a: string, b: string, c: string): Transition[] =>
+  [a, b, c].map((at) => HOME.find((t) => t.at === at) ?? { at, low: 19, high: 22 });
+
 const EARLIER = [{ at: '03:00', low: 16, high: 26 }, ...HOME];
 const LATER = HOME.slice(1);
 
@@ -110,6 +113,9 @@ describe('focus as another card changes the list (#158)', () => {
   describe.each<[string, Transition[]]>([
     ['one added above', EARLIER],
     ['one deleted above', LATER],
+    // lit moves 12:00's own row for these two, and that drops focus.
+    ['the one after it moved above', THREE('06:00', '09:00', '12:00')],
+    ['the one before it moved below', THREE('12:00', '13:00', '22:00')],
     ['its range changed', [HOME[0]!, { at: '12:00', low: 20, high: 21 }, HOME[2]!]],
   ])('%s', (_what, list) => {
     it.each(['Edit', 'Delete'])('stays on the same row’s %s', async (label) => {
@@ -155,15 +161,25 @@ describe('focus as another card changes the list (#158)', () => {
       ['a row', async (el) => (row(el, '12:00') as HTMLElement).focus()],
       ['its Edit', async (el) => button(row(el, '12:00'), 'Edit').focus()],
       ['its delete question', (el) => press(el, row(el, '12:00'), 'Delete')],
+      [
+        'its delete question’s Delete',
+        async (el) => {
+          await press(el, row(el, '12:00'), 'Delete');
+          button(el.shadowRoot!.querySelector('li.row.confirm')!, 'Delete').focus();
+        },
+      ],
     ])('goes from %s to Add', async (_where, go) => {
       const { hass, send } = setup();
       const el = await editing(hass);
       await go(el);
       expect(where(el)).toContain('12:00');
+      const add = button(el.shadowRoot!.querySelector('.list-toolbar')!, '+ Add a change');
+      const focused = vi.spyOn(add, 'focus');
       send(list);
       await settle(el);
       expect(rows(el)).toEqual(times(list));
       expect(where(el)).toBe('+ Add a change');
+      expect(focused.mock.calls).toEqual([[{ preventScroll: true }]]);
     });
 
     it('stays where it is, if that’s not in the row', async () => {
@@ -190,18 +206,31 @@ describe('focus as another card changes the list (#158)', () => {
 });
 
 describe('focus as a question is answered (#158)', () => {
-  // Straight there: each stop on the way is read out.
-  it.each<[string, string, string]>([
-    ['Cancel', 'Cancel', '12:00 Delete'],
-    ['Delete', 'Delete', '+ Add a change'],
-  ])('goes straight back on %s', async (_what, label, to) => {
-    const { hass } = setup();
-    const el = await editing(hass);
-    await press(el, row(el, '12:00'), 'Delete');
-    const stops: string[] = [];
-    el.shadowRoot!.addEventListener('focusin', () => stops.push(where(el)));
-    await press(el, el.shadowRoot!.querySelector('li.row.confirm')!, label);
-    expect(stops).toEqual([to]);
+  const ask = (el: ComfortBandScheduleTab) => el.shadowRoot!.querySelector('li.row.confirm')!;
+  const escape = async (el: ComfortBandScheduleTab) => {
+    ask(el).dispatchEvent(new KeyboardEvent('keydown', { key: 'Escape' }));
+    await settle(el);
+  };
+  // Straight there: each stop on the way is read out. A button pressed by
+  // mouse in Safari doesn't take focus, and the press takes it off Cancel.
+  describe.each([
+    ['by keyboard', false],
+    ['by mouse in Safari', true],
+  ])('%s', (_by, blur) => {
+    it.each<[string, (el: ComfortBandScheduleTab) => Promise<void>, string]>([
+      ['Cancel', (el) => press(el, ask(el), 'Cancel'), '12:00 Delete'],
+      ['Delete', (el) => press(el, ask(el), 'Delete'), '+ Add a change'],
+      ['Escape', escape, '12:00 Delete'],
+    ])('goes straight back on %s', async (_what, answer, to) => {
+      const { hass } = setup();
+      const el = await editing(hass);
+      await press(el, row(el, '12:00'), 'Delete');
+      if (blur) (el.shadowRoot!.activeElement as HTMLElement).blur();
+      const stops: string[] = [];
+      el.shadowRoot!.addEventListener('focusin', () => stops.push(where(el)));
+      await answer(el);
+      expect(stops).toEqual([to]);
+    });
   });
 });
 
@@ -209,6 +238,14 @@ describe('a form opened with a delete question up (#158)', () => {
   it.each<[string, (el: ComfortBandScheduleTab) => Promise<void>, string]>([
     ['Add', (el) => press(el, el.shadowRoot!, '+ Add a change'), '+ Add a change'],
     ['another row’s Edit', (el) => press(el, row(el, '06:00'), 'Edit'), '06:00 Edit'],
+    [
+      'another row',
+      async (el) => {
+        (row(el, '06:00') as HTMLElement).click();
+        await settle(el);
+      },
+      '06:00 row',
+    ],
   ])('%s: puts the question away, and focus goes back', async (_what, open, back) => {
     const { hass } = setup();
     const el = await editing(hass);
