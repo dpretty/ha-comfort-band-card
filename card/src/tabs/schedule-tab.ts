@@ -38,6 +38,7 @@
 
 import { LitElement, html, css, nothing } from 'lit';
 import type { PropertyValues } from 'lit';
+import { repeat } from 'lit/directives/repeat.js';
 import { customElement, property, state } from 'lit/decorators.js';
 import '../schedule-chart.js';
 import '../transition-edit-dialog.js';
@@ -144,6 +145,8 @@ export class ComfortBandScheduleTab extends LitElement {
   @state() private _profileNotice: string | null = null;
   /** Whether the notice takes focus once it's on screen. */
   private _focusNotice = false;
+  /** Whether focus was in a row as this update began. */
+  private _inRow = false;
   @state() private _transitions: Transition[] = [];
   /** The list HA holds, as far as the card knows: the last it sent, or has
    *  accepted from here since. Put back when a save fails. */
@@ -387,6 +390,7 @@ export class ComfortBandScheduleTab extends LitElement {
   ];
 
   protected override willUpdate(changed: PropertyValues<this>): void {
+    this._inRow = !!this.shadowRoot?.activeElement?.closest('li.row');
     if (changed.has('hass')) this._now = Date.now();
     if (changed.has('zone')) this._scheduled = null;
     if (this.hass && this.entities) {
@@ -475,6 +479,15 @@ export class ComfortBandScheduleTab extends LitElement {
           which === 'add' ? '.list-toolbar .button.primary' : '.list-toolbar .button.secondary',
         )
         ?.focus();
+    }
+    // The row focus was in has gone, as another card moved or deleted its
+    // change, say: to Add, as when it's deleted here (#158). Once
+    // `_restoreFocus` has had its turn, where that's where focus goes.
+    if (this._inRow) {
+      void this.updateComplete.then(() => {
+        if (this.shadowRoot?.activeElement) return;
+        this.shadowRoot?.querySelector<HTMLElement>('.list-toolbar button.primary')?.focus();
+      });
     }
   }
 
@@ -587,6 +600,7 @@ export class ComfortBandScheduleTab extends LitElement {
   // ----- list interaction handlers -----
 
   private _onAddClicked = () => {
+    this._confirmingDeleteAt = null;
     this._focusTrigger = { kind: 'add' };
     this._adding = {
       at: nextDefaultTime(this._transitions),
@@ -598,6 +612,9 @@ export class ComfortBandScheduleTab extends LitElement {
   };
 
   private _openEdit(transition: Transition, source: 'row' | 'edit'): void {
+    // A delete question up goes, as it does for another row's: left behind
+    // the form, it would have nowhere to send focus back to (#158).
+    this._confirmingDeleteAt = null;
     this._focusTrigger = {
       kind: 'row',
       at: transition.at,
@@ -835,6 +852,9 @@ export class ComfortBandScheduleTab extends LitElement {
       this._confirmingDeleteAt = null;
       this._focusTrigger = null;
       this._focusNotice = true;
+      // Told in the same words as the last, with nothing else changed, it
+      // would take focus only at HA's next reading (#158).
+      this.requestUpdate();
     }
   }
 
@@ -960,12 +980,17 @@ export class ComfortBandScheduleTab extends LitElement {
     const same = sameAsBefore(this._transitions);
     return html`
       <ul class="list" role="list">
-        ${this._transitions.map((t, i) =>
-          this._confirmingDeleteAt === t.at
-            ? this._renderConfirmRow(t)
-            : this._editingList
-              ? this._renderRow(t, i === current, same[i])
-              : this._renderReadRow(t, i === current, same[i]),
+        ${repeat(
+          this._transitions,
+          // By its time, so focus stays with its own change as others come
+          // and go (#158).
+          (t) => t.at,
+          (t, i) =>
+            this._confirmingDeleteAt === t.at
+              ? this._renderConfirmRow(t)
+              : this._editingList
+                ? this._renderRow(t, i === current, same[i])
+                : this._renderReadRow(t, i === current, same[i]),
         )}
       </ul>
     `;
