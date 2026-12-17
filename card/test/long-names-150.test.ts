@@ -75,16 +75,30 @@ async function saveTaken(el: ComfortBandProfilesTab): Promise<void> {
   await form(el).updateComplete;
 }
 
-/** What `node`'s own rules say about where its text may break. */
-function wraps(node: Element): string[] {
-  const { host } = node.getRootNode() as ShadowRoot;
-  return cssRules(host.localName)
-    .flatMap((r) => r.selector.split(/,\s*/).map((selector) => ({ ...r, selector })))
-    .filter((r) => !r.selector.startsWith(':host') && node.matches(r.selector))
-    .flatMap((r) => r.body.split(/;\s*/).map((d) => (r.at ? `${r.at} ${d}` : d)))
-    .filter((d) =>
-      /\b(overflow-wrap|word-wrap|word-break|white-space|text-wrap|overflow)\b/.test(d),
+/** What the styles say about where an element's text may break: its own
+ *  rules and inline style, or, as `inherited`, what the elements around it,
+ *  its hosts included, hand down. */
+function wraps(node: Element, inherited = false): string[] {
+  const props = inherited
+    ? /^(overflow-wrap|word-wrap|word-break|white-space|text-wrap)/
+    : /^(overflow-wrap|word-wrap|word-break|white-space|text-wrap|overflow)/;
+  const root = node.getRootNode();
+  const host = root instanceof ShadowRoot ? root.host : null;
+  const rules = (tag: string, hits: (selector: string) => boolean) =>
+    cssRules(tag).filter((r) => r.selector.split(/,\s*/).some(hits));
+  const own = [
+    ...(host ? rules(host.localName, (s) => !s.startsWith(':host') && node.matches(s)) : []),
+    ...(node.shadowRoot ? rules(node.localName, (s) => s.startsWith(':host')) : []),
+  ]
+    .concat({ at: '', selector: '', body: node.getAttribute('style') ?? '' })
+    .flatMap(({ at, body }) =>
+      body
+        .split(/;\s*/)
+        .filter((d) => props.test(d))
+        .map((d) => `${at} ${d}`.trim()),
     );
+  const parent = inherited ? (node.parentElement ?? host) : null;
+  return parent ? [...own, ...wraps(parent, true)] : own;
 }
 
 const PLACES: Array<[string, string, () => Promise<Element>]> = [
@@ -143,6 +157,7 @@ describe('a long profile name (#150)', () => {
     const node = await reach();
     expect(node.textContent!.replace(/\s+/g, ' ').trim()).toBe(words);
     expect(wraps(node)).toEqual(['overflow-wrap: anywhere']);
+    expect(wraps(node.parentElement ?? (node.getRootNode() as ShadowRoot).host, true)).toEqual([]);
     // The name inside takes it from there.
     for (const child of node.querySelectorAll('*')) expect(wraps(child)).toEqual([]);
   });
