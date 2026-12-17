@@ -41,6 +41,7 @@ import type { PropertyValues } from 'lit';
 import { customElement, property, state } from 'lit/decorators.js';
 import '../schedule-chart.js';
 import '../transition-edit-dialog.js';
+import type { TransitionEditDialog } from '../transition-edit-dialog.js';
 import {
   findActiveProfileEntity,
   profileManagerExists,
@@ -655,7 +656,18 @@ export class ComfortBandScheduleTab extends LitElement {
 
   // ----- dialog handlers -----
 
+  /** Whether the change the form is on has gone from the list, as another
+   *  card has moved or deleted it, say. Saving the form would add a second
+   *  one (#159). The form stays, with what's typed, and says so. */
+  private _gone(event: Event): boolean {
+    const on = this._editing;
+    if (!on || this._transitions.some((t) => t.at === on.at)) return false;
+    (event.target as TransitionEditDialog).refuse(GONE);
+    return true;
+  }
+
   private _onDialogSave = async (event: CustomEvent<{ transition: Transition }>): Promise<void> => {
+    if (this._gone(event)) return;
     const incoming = event.detail.transition;
     const next: Transition[] = [];
     if (this._mode === 'edit' && this._editing) {
@@ -682,6 +694,7 @@ export class ComfortBandScheduleTab extends LitElement {
   };
 
   private _onDialogDelete = async (event: CustomEvent<{ at: string }>): Promise<void> => {
+    if (this._gone(event)) return;
     const next = this._transitions.filter((t) => t.at !== event.detail.at);
     this._exitDialogMode();
     await this._writeSchedule(next);
@@ -1043,6 +1056,11 @@ function notSaved(from: string, to: string): string {
 
 /** Why a change wasn't saved: the card is now for another room (#49). */
 const ROOM_CHANGED = 'This card now shows a different room, so your change wasn’t saved.';
+
+/** Why the form can't be saved: its change isn't in the list (#159). It may
+ *  yet come back, where the save that has it is still waiting. */
+const GONE =
+  'This change isn’t in the schedule now. It may have been moved or deleted somewhere else. Cancel to see the schedule.';
 
 function defaultLow(transitions: Transition[]): number {
   if (transitions.length === 0) return 19;
