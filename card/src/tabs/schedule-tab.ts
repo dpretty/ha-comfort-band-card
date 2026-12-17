@@ -73,6 +73,13 @@ function compareTransitions(a: Transition, b: Transition): number {
   return parseTime(a.at) - parseTime(b.at);
 }
 
+function sameList(a: Transition[], b: Transition[]): boolean {
+  return (
+    a.length === b.length &&
+    a.every((t, i) => t.at === b[i]!.at && t.low === b[i]!.low && t.high === b[i]!.high)
+  );
+}
+
 const SLOT_MINUTES = 15;
 const DAY_MINUTES = 24 * 60;
 
@@ -141,6 +148,10 @@ export class ComfortBandScheduleTab extends LitElement {
   /** The list HA holds, as far as the card knows: the last it sent, or has
    *  accepted from here since. Put back when a save fails. */
   private _held: Transition[] = [];
+  /** The tab's saves that HA hasn't sent back or answered, oldest first. Its
+   *  list for one lacks those after it, so the newest stays on screen until
+   *  then, and the next save is built on it (#161). */
+  private _sent: Transition[][] = [];
   /** How many times HA has sent the list. */
   private _heard = 0;
   @state() private _loading = false;
@@ -429,6 +440,8 @@ export class ComfortBandScheduleTab extends LitElement {
       // Nor is the old list left on screen to start a change on: the tab
       // shows the new one's loading instead (#46 review).
       this._transitions = [];
+      this._held = [];
+      this._sent = [];
       this._listProfile = '';
       this._listZone = '';
       this._resubscribe();
@@ -544,7 +557,12 @@ export class ComfortBandScheduleTab extends LitElement {
           // array.
           this._held = schedule?.baseline ? [...schedule.baseline].sort(compareTransitions) : [];
           this._heard++;
-          this._transitions = this._held;
+          // One of the tab's own saves, back from HA: done, and any before
+          // it. HA can take seconds more to answer, as it acts on the list
+          // first, and another card's change is to show in that time.
+          const i = this._sent.findIndex((sent) => sameList(sent, this._held));
+          this._sent = this._sent.slice(i + 1);
+          this._show();
           this._error = null;
           this._loading = false;
         },
@@ -755,6 +773,11 @@ export class ComfortBandScheduleTab extends LitElement {
     target?.focus();
   }
 
+  /** Puts the newest save still waiting on screen, or with none, HA's list. */
+  private _show(): void {
+    this._transitions = this._sent[this._sent.length - 1] ?? this._held;
+  }
+
   private async _writeSchedule(transitions: Transition[]): Promise<void> {
     if (!this.hass) return;
     // The list is written whole, so only to the room and profile it came
@@ -769,9 +792,10 @@ export class ComfortBandScheduleTab extends LitElement {
     }
     // Apply the optimistic update BEFORE the await so a rapidly-fired
     // second call reads the post-write state rather than the stale
-    // pre-write snapshot. The subscription will echo the persisted (and
-    // normalised) state right after.
-    this._transitions = transitions;
+    // pre-write snapshot. It stays until the subscription echoes it, or
+    // HA answers.
+    this._sent = [...this._sent, transitions];
+    this._show();
     const heard = this._heard;
     try {
       await setSchedule(this.hass, {
@@ -779,15 +803,22 @@ export class ComfortBandScheduleTab extends LitElement {
         profile: this._profile,
         transitions,
       });
+      // Not there: HA has sent it back, or accepted a later one, which has
+      // this one's change in it, or the tab has gone to another profile or
+      // room.
+      const i = this._sent.indexOf(transitions);
+      if (i < 0) return;
+      this._sent = this._sent.slice(i + 1);
       // HA sends the list after each save, but not while it refuses to let
       // the tab follow it (#151).
       if (this._heard === heard) this._held = transitions;
+      this._show();
     } catch (err) {
-      // Put back only if nothing has replaced it since: another profile's
-      // or room's list, or HA's own answer, is the list to keep (#46 review).
-      // Not the one before this change, which can hold an earlier change that
-      // failed too (#148).
-      if (this._transitions === transitions) this._transitions = this._held;
+      // A later save stays on screen, or an earlier one if it's still
+      // waiting. With neither, HA's list goes back, not the one before this
+      // change, which can hold an earlier change that failed too (#148).
+      this._sent = this._sent.filter((t) => t !== transitions);
+      this._show();
       // A form open on a change that's no longer in the list closes. Moved
       // from 12:00 to 09:00, say, the change is back at 12:00, and the form
       // has nothing to save over (#153).
