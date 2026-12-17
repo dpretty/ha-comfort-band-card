@@ -15,16 +15,54 @@ const HOME: Transition[] = [
   { at: '12:00', low: 18, high: 24 },
   { at: '22:00', low: 17, high: 25 },
 ];
-const STUDY: Transition[] = [{ at: '08:00', low: 20, high: 23 }];
+const OTHER: Transition[] = [{ at: '08:00', low: 20, high: 23 }];
+const ELSEWHERE: Transition[] = [{ at: '09:00', low: 21, high: 23 }];
 
 type Listener = (event: { schedule: ProfileSchedule | null }) => void;
 
-/** HA with two rooms' schedules. `saved` has each list sent to it, and
- *  `answers` how to accept or refuse it. It sends a list, and answers, only
- *  as told, but for the first of each room's. With `follows` off it sends
- *  none after a save, and with `study` off it refuses to send that room's,
- *  then doesn't answer. */
-function setup({ follows = true, study = true } = {}) {
+const SELECT = 'select.comfort_band_profiles_active_profile';
+
+/** HA with `home` as the active profile, or another. */
+const withProfile = (hass: HomeAssistant, state: string): HomeAssistant => ({
+  ...hass,
+  states: {
+    [SELECT]: {
+      entity_id: SELECT,
+      state,
+      attributes: { options: ['home', 'away'], default_profile: 'home' },
+      last_changed: '',
+      last_updated: '',
+    },
+  },
+  devices: {
+    pm: {
+      id: 'pm',
+      identifiers: [['comfort_band', 'profile_manager']],
+      name: 'Profiles',
+      name_by_user: null,
+      area_id: null,
+    },
+  },
+  entities: {
+    [SELECT]: {
+      entity_id: SELECT,
+      device_id: 'pm',
+      translation_key: 'active_profile',
+      platform: 'comfort_band',
+      area_id: null,
+      hidden: false,
+      entity_category: null,
+      name: null,
+    },
+  },
+});
+
+/** HA with HOME for one room and profile, and OTHER for the rest. `saved` has
+ *  each list sent to it, and `answers` how to accept or refuse it. It sends a
+ *  list, and answers, only as told, but for the first of each. With `follows`
+ *  off it sends none after a save, and with `other` off it refuses to send
+ *  OTHER, then doesn't answer. */
+function setup({ follows = true, other = true } = {}) {
   const saved: Transition[][] = [];
   const answers: { accept: () => void; refuse: () => void }[] = [];
   let listener: Listener;
@@ -33,18 +71,22 @@ function setup({ follows = true, study = true } = {}) {
     const list = next.map((t) => ({ ...t }));
     listener({ schedule: { baseline: list, current: list } });
   };
-  const hass: HomeAssistant = {
+  const core: HomeAssistant = {
     states: {},
     devices: {},
     entities: {},
     connection: {
-      subscribeMessage: (async (callback: Listener, { zone }: { zone: string }) => {
+      subscribeMessage: (async (
+        callback: Listener,
+        { zone, profile }: { zone: string; profile: string },
+      ) => {
         listener = callback;
-        if (zone === 'study' && !study) {
+        const home = zone === 'gym' && profile === 'home';
+        if (!home && !other) {
           if (asked++ > 0) return new Promise(() => {});
           throw { message: 'not now' };
         }
-        void Promise.resolve().then(() => send(zone === 'study' ? STUDY : HOME));
+        void Promise.resolve().then(() => send(home ? HOME : OTHER));
         return () => {};
       }) as unknown as HassConnection['subscribeMessage'],
     },
@@ -63,7 +105,7 @@ function setup({ follows = true, study = true } = {}) {
     if (follows) send(saved[n]!);
     answers[n]!.accept();
   };
-  return { hass, saved, answers, send, take };
+  return { hass: withProfile(core, 'home'), saved, answers, send, take };
 }
 
 async function settle(el: ComfortBandScheduleTab): Promise<void> {
@@ -196,6 +238,47 @@ describe('changes made quickly, one after another (#161)', () => {
   });
 });
 
+// The first and third saves are the same list.
+describe('a change made, put back and made again (#161)', () => {
+  async function thrice(hass: HomeAssistant): Promise<ComfortBandScheduleTab> {
+    const el = await editing(hass);
+    await move(el, '12:00', '13:00');
+    await move(el, '13:00', '12:00');
+    await move(el, '12:00', '13:00');
+    return el;
+  }
+  const PUT_BACK = ['06:00', '12:00', '22:00'];
+  const MOVED = ['06:00', '13:00', '22:00'];
+
+  it('stays as HA takes the first two', async () => {
+    const { hass, saved, take } = setup();
+    const el = await thrice(hass);
+    expect(saved.map(times)).toEqual([MOVED, PUT_BACK, MOVED]);
+    take(0);
+    await settle(el);
+    expect(rows(el)).toEqual(MOVED);
+    take(1);
+    await settle(el);
+    expect(rows(el)).toEqual(MOVED);
+  });
+
+  it('stays as HA refuses the first', async () => {
+    const { hass, answers } = setup();
+    const el = await thrice(hass);
+    answers[0]!.refuse();
+    await settle(el);
+    expect(rows(el)).toEqual(MOVED);
+  });
+
+  it('is put back as HA refuses the last', async () => {
+    const { hass, answers } = setup();
+    const el = await thrice(hass);
+    answers[2]!.refuse();
+    await settle(el);
+    expect(rows(el)).toEqual(PUT_BACK);
+  });
+});
+
 describe('a save refused with another waiting (#161)', () => {
   it('goes back to HA’s list for the one before, if that was accepted', async () => {
     const { hass, answers, take } = setup();
@@ -237,8 +320,6 @@ describe('a save refused with another waiting (#161)', () => {
 });
 
 describe('another card’s change, with a save waiting (#161)', () => {
-  const ELSEWHERE = [{ at: '09:00', low: 21, high: 23 }];
-
   // HA acts on a list before it answers, which can take seconds.
   it('shows as soon as HA has sent the save back, answered or not', async () => {
     const { hass, saved, send } = setup();
@@ -253,6 +334,31 @@ describe('another card’s change, with a save waiting (#161)', () => {
     expect(times(saved[2])).toEqual(['10:00']);
   });
 
+  it('shows so for a schedule deleted whole', async () => {
+    const { hass, saved, send } = setup();
+    const el = await editing(hass);
+    for (const { at } of HOME) await remove(el, at);
+    expect(saved[2]).toEqual([]);
+    send([]);
+    send(ELSEWHERE);
+    await settle(el);
+    expect(rows(el)).toEqual(['09:00']);
+  });
+
+  it('shows once the last of two is refused, the first sent back', async () => {
+    const { hass, answers, saved, send } = setup();
+    const el = await editing(hass);
+    await remove(el, '06:00');
+    await remove(el, '22:00');
+    send(saved[0]!);
+    send(ELSEWHERE);
+    await settle(el);
+    expect(rows(el)).toEqual(['12:00']);
+    answers[1]!.refuse();
+    await settle(el);
+    expect(rows(el)).toEqual(['09:00']);
+  });
+
   it('shows once the save is refused', async () => {
     const { hass, answers, send } = setup();
     const el = await editing(hass);
@@ -264,14 +370,16 @@ describe('another card’s change, with a save waiting (#161)', () => {
     await settle(el);
     expect(rows(el)).toEqual(['09:00']);
   });
+});
 
-  // Not quite the list sent: another card's, or HA's own version of it.
+// Not taken for the save, so it's the answer that puts it on screen.
+describe('a list from HA not quite the one waiting (#161)', () => {
   it.each<[string, Transition[]]>([
-    ['a time', [{ ...HOME[1]!, at: '12:15' }, HOME[2]!]],
-    ['a lowest', [{ ...HOME[1]!, low: 18.5 }, HOME[2]!]],
-    ['a highest', [HOME[1]!, { ...HOME[2]!, high: 24.5 }]],
-    ['a change more', [...HOME.slice(1), { at: '23:00', low: 16, high: 26 }]],
-  ])('shows once the save is accepted: %s', async (_what, list) => {
+    ['time', [{ ...HOME[1]!, at: '12:15' }, HOME[2]!]],
+    ['lowest', [{ ...HOME[1]!, low: 18.5 }, HOME[2]!]],
+    ['highest', [HOME[1]!, { ...HOME[2]!, high: 24.5 }]],
+    ['change after it', [...HOME.slice(1), { at: '23:00', low: 16, high: 26 }]],
+  ])('shows once the save is accepted: another %s', async (_what, list) => {
     const { hass, answers, saved, send } = setup();
     const el = await editing(hass);
     await remove(el, '06:00');
@@ -312,15 +420,22 @@ describe('with HA not sending its list (#161)', () => {
     answers[0]!.accept();
     await settle(el);
     expect(rows(el)).toEqual(['12:00']);
+    await remove(el, '12:00');
+    answers[2]!.refuse();
+    await settle(el);
+    expect(rows(el)).toEqual(['12:00']);
   });
 });
 
-describe('a save waiting as the tab goes to another room (#161)', () => {
-  it.each(['accept', 'refuse'] as const)('leaves that room’s list alone: %s', async (answer) => {
+describe.each<[string, (el: ComfortBandScheduleTab) => void]>([
+  ['room', (el) => (el.zone = 'study')],
+  ['profile', (el) => (el.hass = withProfile(el.hass!, 'away'))],
+])('a save waiting as the tab goes to another %s (#161)', (_what, go) => {
+  it.each(['accept', 'refuse'] as const)('leaves its list alone: %s', async (answer) => {
     const { hass, answers, saved } = setup();
     const el = await editing(hass);
     await remove(el, '06:00');
-    el.zone = 'study';
+    go(el);
     await settle(el);
     expect(rows(el)).toEqual(['08:00']);
     answers[0]![answer]();
@@ -334,11 +449,11 @@ describe('a save waiting as the tab goes to another room (#161)', () => {
   });
 
   // Off the page and back, the tab shows the list it has until HA sends it.
-  it('doesn’t bring the old room’s list back, with the new one not to be had', async () => {
-    const { hass, answers } = setup({ study: false });
+  it('doesn’t bring the old list back, with the new one not to be had', async () => {
+    const { hass, answers } = setup({ other: false });
     const el = await editing(hass);
     await remove(el, '06:00');
-    el.zone = 'study';
+    go(el);
     await settle(el);
     answers[0]!.refuse();
     await settle(el);

@@ -1089,8 +1089,7 @@ function notSaved(from: string, to: string): string {
 /** Why a change wasn't saved: the card is now for another room (#49). */
 const ROOM_CHANGED = 'This card now shows a different room, so your change wasn’t saved.';
 
-/** Why the form can't be saved: its change isn't in the list (#159). It may
- *  yet come back, where the save that has it is still waiting. */
+/** Why the form can't be saved: its change isn't in the list (#159). */
 const GONE =
   'This change isn’t in the schedule now. It may have been moved or deleted somewhere else. Cancel to see the schedule.';
 
