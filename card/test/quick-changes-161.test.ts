@@ -64,7 +64,7 @@ const withProfile = (hass: HomeAssistant, state: string): HomeAssistant => ({
  *  list, and answers, only as told, but for the first of each. With `follows`
  *  off it sends none after a save, and with `other` off it refuses to send
  *  OTHER, then doesn't answer. While it starts again, it doesn't know what's
- *  asked. */
+ *  asked; once done, it sends each list only as told. */
 function setup({ follows = true, other = true } = {}) {
   const saved: Transition[][] = [];
   const answers: { accept: () => void; refuse: () => void }[] = [];
@@ -72,13 +72,17 @@ function setup({ follows = true, other = true } = {}) {
   let asked = 0;
   const on: Record<string, () => void> = {};
   let starting = false;
+  let started = false;
   const start = {
     again: () => {
       on.disconnected!();
       starting = true;
       on.ready!();
     },
-    done: () => void (starting = false),
+    done: () => {
+      starting = false;
+      started = true;
+    },
   };
   const send = (next: Transition[]) => {
     const list = next.map((t) => ({ ...t }));
@@ -101,7 +105,7 @@ function setup({ follows = true, other = true } = {}) {
           throw { message: 'not now' };
         }
         if (starting) throw { code: 'unknown_command', message: 'Unknown command.' };
-        void Promise.resolve().then(() => send(home ? HOME : OTHER));
+        if (!started) void Promise.resolve().then(() => send(home ? HOME : OTHER));
         return () => {};
       }) as unknown as HassConnection['subscribeMessage'],
     },
@@ -295,6 +299,7 @@ describe('changes made quickly, one after another (#161)', () => {
     const el = await editing(hass);
     await press(el, row(el, '12:00'), 'Edit');
     await inForm(el, 'Save');
+    expect(saved).toEqual([HOME]);
     send(ELSEWHERE);
     await settle(el);
     await remove(el, '06:00');
@@ -562,28 +567,43 @@ describe('a list from HA not quite the one waiting (#161)', () => {
   });
 });
 
-// Behind a form, the tab can ask for its list again as HA starts. It's sent
-// as the form's save is on its way.
+// Behind a form, the tab asks for its list again as HA starts. The form is
+// saved with that list on its way.
 it('a change saved before HA sends the list it had refused shows with it (#161)', async () => {
   vi.useFakeTimers({ toFake: ['setTimeout', 'clearTimeout'] });
   onTestFinished(() => void vi.useRealTimers());
-  const { hass, start } = setup();
+  const { hass, send, start } = setup();
   const el = await editing(hass);
   await press(el, row(el, '12:00'), 'Edit');
   await type(el, 'at', '11:00');
   start.again();
   await settle(el);
   start.done();
+  await vi.advanceTimersByTimeAsync(ASK_AGAIN_MS);
   await inForm(el, 'Save');
   const error = () => text(el.shadowRoot!.querySelector('.error'));
   expect(error()).toBe('Failed to load schedule: Unknown command.');
-  await vi.advanceTimersByTimeAsync(ASK_AGAIN_MS);
+  send(HOME);
   await settle(el);
   expect(error()).toBeUndefined();
   expect(rows(el)).toEqual(['06:00', '11:00', '22:00']);
 });
 
 describe('with HA not sending its list (#161)', () => {
+  it('keeps the notice as it accepts a later change', async () => {
+    const { hass, answers } = setup({ follows: false });
+    const el = await editing(hass);
+    const notice = () => text(el.shadowRoot!.querySelector('.profile-notice'));
+    await remove(el, '06:00');
+    await remove(el, '22:00');
+    answers[0]!.refuse();
+    await settle(el);
+    expect(notice()).toBe('Failed to save schedule: it said no');
+    answers[1]!.accept();
+    await settle(el);
+    expect(notice()).toBe('Failed to save schedule: it said no');
+  });
+
   it('goes by its answers', async () => {
     const { hass, answers, saved, take } = setup({ follows: false });
     const el = await editing(hass);
