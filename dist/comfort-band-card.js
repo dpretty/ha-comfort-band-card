@@ -3111,7 +3111,7 @@ let We = class extends Ae {
       if (!t || !this.hass) return;
       this._confirmingDeleteAt = null;
       const n = this._transitions.filter((i) => i.at !== t);
-      await this._writeSchedule(n), this.updateComplete.then(() => this._restoreFocus());
+      this.updateComplete.then(() => this._restoreFocus()), await this._writeSchedule(n);
     }, this._onConfirmKeydown = (e) => {
       e.key === "Escape" && (e.preventDefault(), this._confirmingDeleteAt = null, this.updateComplete.then(() => this._restoreFocus()));
     }, this._onDialogSave = async (e) => {
@@ -3126,7 +3126,7 @@ let We = class extends Ae {
           i.at !== t.at && n.push(i);
         n.push(t);
       }
-      n.sort(Ka), this._exitDialogMode(), await this._writeSchedule(n);
+      n.sort(Ka), this._exitDialogMode(), await this._writeSchedule(n, t);
     }, this._onDialogDelete = async (e) => {
       const t = this._transitions.filter((n) => n.at !== e.detail.at);
       this._exitDialogMode(), await this._writeSchedule(t);
@@ -3235,22 +3235,26 @@ let We = class extends Ae {
     }
     n = n ?? t.querySelector(".list-toolbar button.primary"), n == null || n.focus();
   }
-  async _writeSchedule(e) {
+  /** Saves the list. `made` is the change in it that's new, if one is. */
+  async _writeSchedule(e, t) {
     if (!this.hass) return;
     if (this._listZone !== this.zone || this._listProfile !== this._profile) {
       this._profileNotice = this._listZone !== this.zone ? Qa : Ja(this._listProfile, this._profile), this._focusTrigger = null, this._focusNotice = !0;
       return;
     }
     this._transitions = e;
-    const t = this._heard;
+    const n = this._heard;
     try {
       await Du(this.hass, {
         zone: this.zone,
         profile: this._profile,
         transitions: e
-      }), this._heard === t && (this._held = e);
-    } catch (n) {
-      this._transitions === e && (this._transitions = this._held), this._profileNotice = Ei("Failed to save schedule", n), this._confirmingDeleteAt = null, this._focusTrigger = null, this._focusNotice = !0;
+      }), this._heard === n && (this._held = e);
+    } catch (i) {
+      const o = this._transitions === e;
+      o && (this._transitions = this._held);
+      const s = this._editing;
+      s && !this._transitions.includes(s) && (o || s === t) && (this._mode = "list", this._editing = null), this._profileNotice = Ei("Failed to save schedule", i), this._confirmingDeleteAt = null, this._focusTrigger = null, this._focusNotice = !0;
     }
   }
   render() {
@@ -10126,7 +10130,7 @@ zi = us([
   preview: !1
 });
 console.info(
-  "%c COMFORT-BAND-CARD %c v0.22.29 ",
+  "%c COMFORT-BAND-CARD %c v0.22.30 ",
   "color:white;background:#2196F3;padding:2px 4px;border-radius:3px",
   "color:#000;background:#fff;padding:2px 4px;border-radius:3px"
 );

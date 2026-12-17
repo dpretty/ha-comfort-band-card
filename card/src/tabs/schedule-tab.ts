@@ -639,8 +639,10 @@ export class ComfortBandScheduleTab extends LitElement {
     if (!at || !this.hass) return;
     this._confirmingDeleteAt = null;
     const next = this._transitions.filter((t) => t.at !== at);
-    await this._writeSchedule(next);
+    // As the row goes, not once HA answers: by then another question can be
+    // up, with focus on its Cancel (#153).
     this.updateComplete.then(() => this._restoreFocus());
+    await this._writeSchedule(next);
   };
 
   private _onConfirmKeydown = (event: KeyboardEvent) => {
@@ -676,7 +678,7 @@ export class ComfortBandScheduleTab extends LitElement {
     // Closed before the write, not after: a change of profile or room while
     // it's on its way mustn't be told as one that wasn't saved.
     this._exitDialogMode();
-    await this._writeSchedule(next);
+    await this._writeSchedule(next, incoming);
   };
 
   private _onDialogDelete = async (event: CustomEvent<{ at: string }>): Promise<void> => {
@@ -739,7 +741,8 @@ export class ComfortBandScheduleTab extends LitElement {
     target?.focus();
   }
 
-  private async _writeSchedule(transitions: Transition[]): Promise<void> {
+  /** Saves the list. `made` is the change in it that's new, if one is. */
+  private async _writeSchedule(transitions: Transition[], made?: Transition): Promise<void> {
     if (!this.hass) return;
     // The list is written whole, so only to the room and profile it came
     // from. A change of either empties the list, so this shouldn't come
@@ -771,7 +774,17 @@ export class ComfortBandScheduleTab extends LitElement {
       // or room's list, or HA's own answer, is the list to keep (#46 review).
       // Not the one before this change, which can hold an earlier change that
       // failed too (#148).
-      if (this._transitions === transitions) this._transitions = this._held;
+      const putBack = this._transitions === transitions;
+      if (putBack) this._transitions = this._held;
+      // A form open on a change HA refused closes. Moved from 12:00 to 09:00,
+      // say, the change is back at 12:00, and saving the form would add a
+      // second one (#153). In a list put back, the changes that are as they
+      // were are the same objects.
+      const on = this._editing;
+      if (on && !this._transitions.includes(on) && (putBack || on === made)) {
+        this._mode = 'list';
+        this._editing = null;
+      }
       this._profileNotice = refusalWords('Failed to save schedule', err);
       // The rows may have moved under a delete question still up.
       this._confirmingDeleteAt = null;
