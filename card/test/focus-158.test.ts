@@ -139,17 +139,32 @@ describe('focus as another card changes the list (#158)', () => {
       expect(where(el)).toBe('12:00 row');
     });
 
-    it('stays on the delete question’s Cancel', async () => {
+    it.each(['Cancel', 'Delete'])('stays on the delete question’s %s', async (label) => {
       const { hass, send } = setup();
       const el = await editing(hass);
       await press(el, row(el, '12:00'), 'Delete');
-      const cancel = el.shadowRoot!.activeElement;
       expect(where(el)).toBe('Delete the 12:00 change? Cancel');
+      const on = button(el.shadowRoot!.querySelector('li.row.confirm')!, label);
+      on.focus();
       send(list);
       await settle(el);
-      expect(el.shadowRoot!.activeElement).toBe(cancel);
-      expect(where(el)).toBe('Delete the 12:00 change? Cancel');
+      expect(el.shadowRoot!.activeElement).toBe(on);
+      expect(where(el)).toBe(`Delete the 12:00 change? ${label}`);
     });
+  });
+
+  it('stays with its change among others in the same hour', async () => {
+    const { hass, send } = setup();
+    const el = await editing(hass);
+    const half = { at: '12:30', low: 19, high: 22 };
+    send([...HOME.slice(0, 2), half, HOME[2]!]);
+    await settle(el);
+    const on = button(row(el, '12:30'), 'Edit');
+    on.focus();
+    send([...HOME.slice(0, 2), { ...half, at: '12:15' }, half, HOME[2]!]);
+    await settle(el);
+    expect(where(el)).toBe('12:30 Edit');
+    expect(el.shadowRoot!.activeElement).toBe(on);
   });
 
   describe.each<[string, Transition[]]>([
@@ -192,6 +207,18 @@ describe('focus as another card changes the list (#158)', () => {
       expect(question(el)).toBeUndefined();
       expect(where(el)).toBe('Done');
     });
+  });
+
+  it('leaves no question to come back with its change', async () => {
+    const { hass, send } = setup();
+    const el = await editing(hass);
+    await press(el, row(el, '12:00'), 'Delete');
+    send([HOME[0]!, HOME[2]!]);
+    await settle(el);
+    send(HOME);
+    await settle(el);
+    expect(rows(el)).toEqual(times(HOME));
+    expect(question(el)).toBeUndefined();
   });
 
   it('goes back to a row moved without scrolling to it', async () => {
@@ -282,6 +309,25 @@ describe('a form opened with a delete question up (#158)', () => {
     expect(rows(el)).toEqual(['06:00', '12:00', '22:00']);
     expect(where(el)).toBe(back);
   });
+});
+
+// Putting 09:00 back at 22:00 moves 12:00's own row, which drops focus.
+it('goes straight to the notice as a refused save moves its row (#158)', async () => {
+  const { hass, refusals } = setup();
+  const el = await editing(hass);
+  await press(el, row(el, '22:00'), 'Edit');
+  const at = form(el)!.shadowRoot!.querySelector<HTMLInputElement>('input[name="at"]')!;
+  at.value = '09:00';
+  at.dispatchEvent(new Event('input'));
+  await inForm(el, 'Save');
+  expect(rows(el)).toEqual(['06:00', '09:00', '12:00']);
+  button(row(el, '12:00'), 'Edit').focus();
+  const stops: string[] = [];
+  el.shadowRoot!.addEventListener('focusin', () => stops.push(where(el)));
+  refusals[0]!();
+  await settle(el);
+  expect(rows(el)).toEqual(times(HOME));
+  expect(stops).toEqual(['Failed to save schedule: it said no']);
 });
 
 describe('a save refused in the same words as the last (#158)', () => {
