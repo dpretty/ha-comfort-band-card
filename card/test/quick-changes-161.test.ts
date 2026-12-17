@@ -123,10 +123,13 @@ function setup({ follows = true, other = true } = {}) {
   return { hass: withProfile(core, 'home'), saved, answers, send, take, start };
 }
 
+/** The real one, whatever a test fakes. */
+const realTimeout = setTimeout;
+
 async function settle(el: ComfortBandScheduleTab): Promise<void> {
   for (let i = 0; i < 3; i++) {
     await el.updateComplete;
-    await new Promise((r) => setTimeout(r, 0));
+    await new Promise((r) => realTimeout(r, 0));
   }
 }
 
@@ -507,7 +510,7 @@ describe('another card’s change, with a save waiting (#161)', () => {
     expect(rows(el)).toEqual(['09:00']);
   });
 
-  it('shows so with the first answered since, and not quite what it was', async () => {
+  it('shows so with the first answered too, and one temperature apart from it', async () => {
     const { hass, answers, saved, send } = setup();
     const el = await editing(hass);
     await remove(el, '06:00');
@@ -562,7 +565,7 @@ describe('a list from HA not quite the one waiting (#161)', () => {
 // Behind a form, the tab can ask for its list again as HA starts. It's sent
 // as the form's save is on its way.
 it('a change saved before HA sends the list it had refused shows with it (#161)', async () => {
-  vi.useFakeTimers({ toFake: ['setTimeout', 'clearTimeout'], shouldAdvanceTime: true });
+  vi.useFakeTimers({ toFake: ['setTimeout', 'clearTimeout'] });
   onTestFinished(() => void vi.useRealTimers());
   const { hass, start } = setup();
   const el = await editing(hass);
