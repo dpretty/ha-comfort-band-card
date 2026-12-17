@@ -229,11 +229,37 @@ describe('changes made quickly, one after another (#161)', () => {
     await remove(el, '06:00');
     await press(el, el.shadowRoot!, '+ Add a change');
     expect(field(el, 'at').value).toBe('22:15');
+    await type(el, 'low', '16.5');
+    await type(el, 'high', '25.5');
     await inForm(el, 'Save');
     take(0);
     await settle(el);
     await press(el, el.shadowRoot!, '+ Add a change');
-    expect(field(el, 'at').value).toBe('22:30');
+    expect(['at', 'low', 'high'].map((name) => field(el, name).value)).toEqual([
+      '22:30',
+      '16.5',
+      '25.5',
+    ]);
+  });
+
+  // The second makes 12:00's range the same as the one before it.
+  it('leaves the chart and the rows’ marks as they are', async () => {
+    const { hass, take } = setup();
+    const el = await editing(hass);
+    await remove(el, '22:00');
+    await press(el, row(el, '12:00'), 'Edit');
+    await type(el, 'low', '19');
+    await type(el, 'high', '22');
+    await inForm(el, 'Save');
+    const shown = shownRows(el);
+    expect(shown[1]).toContain('Same as before');
+    const chart = el.shadowRoot!.querySelector('comfort-band-schedule-chart')!;
+    const drawn = chart.transitions;
+    expect(times(drawn)).toEqual(['06:00', '12:00']);
+    take(0);
+    await settle(el);
+    expect(shownRows(el)).toEqual(shown);
+    expect(chart.transitions).toEqual(drawn);
   });
 
   it('leaves a delete question up, with focus on it', async () => {
@@ -329,6 +355,18 @@ describe('a save refused with another waiting (#161)', () => {
     answers[0]!.refuse();
     await settle(el);
     expect(rows(el)).toEqual(['06:00', '12:00', '22:00']);
+  });
+
+  it('closes a form open on the change it made', async () => {
+    const { hass, answers } = setup();
+    const el = await editing(hass);
+    await remove(el, '06:00');
+    await move(el, '22:00', '21:00');
+    await press(el, row(el, '21:00'), 'Edit');
+    answers[1]!.refuse();
+    await settle(el);
+    expect(form(el)).toBeNull();
+    expect(rows(el)).toEqual(['12:00', '22:00']);
   });
 
   it('leaves a later one on screen', async () => {
