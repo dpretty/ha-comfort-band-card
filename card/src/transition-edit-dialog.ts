@@ -8,6 +8,7 @@
  *   - Set `transition` to the row being edited (or null to add new).
  *   - Listens for `save` / `cancel` / `delete` button clicks; emits
  *     `dialog-save` { transition } / `dialog-cancel` / `dialog-delete` { at }.
+ *     The tab answers with `refuse()` where it can't do it.
  */
 
 import { LitElement, html, css } from 'lit';
@@ -137,6 +138,11 @@ export class TransitionEditDialog extends LitElement {
 
   protected override firstUpdated(): void {
     queueMicrotask(() => this._atInput?.focus());
+  }
+
+  /** Says `why` the form can't be saved or deleted from. */
+  public refuse(why: string): void {
+    this._error = why;
   }
 
   private _onSave = () => {
