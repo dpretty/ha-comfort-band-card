@@ -82,23 +82,10 @@ export async function subscribeHistory(
 
   return hass.connection.subscribeMessage<HistoryStreamEvent>(
     (event) => {
+      // An empty first event is HA saying it has none to give (#149): none
+      // recorded, or none this user may see. What it has yet to write to its
+      // database follows at once.
       const states = event.states ?? {};
-      if (Object.keys(states).length === 0) {
-        // Empty batch — HA sends one when no tracked entity changed in
-        // the coalescing window. Nothing to merge. We invoke the
-        // callback only if we already have *some* accumulated data;
-        // notifying with a still-empty `merged` (which only happens if
-        // a coalescing heartbeat slips in before the initial historical
-        // dump — protocol-unlikely but not impossible) would drive the
-        // chart into its "No history available" empty state before the
-        // real data arrives. Skipping the callback here leaves the
-        // chart loading, or saying why HA refused before, until the
-        // first non-empty event.
-        if (Object.keys(merged).length > 0) {
-          callback(merged);
-        }
-        return;
-      }
       const cutoff = (Date.now() - hours * 60 * 60 * 1000) / 1000;
       for (const [entityId, points] of Object.entries(states)) {
         const existing = merged[entityId] ?? [];

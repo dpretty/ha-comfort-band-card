@@ -94,6 +94,8 @@ export const RANGES = [
  *  CSS pixels. */
 const STRIP = 6;
 const STRIP_GAP = 3;
+/** How long HA can send no history before the chart says so (#149). */
+export const OVERDUE_MS = 15_000;
 
 @customElement('comfort-band-history-chart')
 export class ComfortBandHistoryChart extends ComfortBandChartBase {
@@ -129,9 +131,14 @@ export class ComfortBandHistoryChart extends ComfortBandChartBase {
   /** How many hours back the chart shows (#34). */
   @state() private _hours: number = HOURS_TO_SHOW;
   /** A range picked while a chart is drawn: it stays until the new
-   *  range's history arrives, the readout saying it's loading. Not for a
+   *  range's history arrives, the readout saying it's awaited. Not for a
    *  change of entities: that shows the loading message. */
   @state() private _switching = false;
+  /** HA was asked `OVERDUE_MS` ago, which matters only while the chart's
+   *  still waiting. HA can accept the request and then fail, and its library
+   *  doesn't pass that on (#149). */
+  @state() private _overdue = false;
+  private _overdueTimer: ReturnType<typeof setTimeout> | undefined;
   /** The data point the pointer (or a tap) is on, from uPlot's cursor;
    *  null for none, when the readout gives the latest. */
   @state() private _cursorIdx: number | null = null;
@@ -271,6 +278,11 @@ export class ComfortBandHistoryChart extends ComfortBandChartBase {
     `,
   ];
 
+  public override disconnectedCallback(): void {
+    super.disconnectedCallback();
+    clearTimeout(this._overdueTimer);
+  }
+
   protected override updated(changed: PropertyValues<this>): void {
     if (!this._unsubscribe) {
       this._subscribe();
@@ -380,6 +392,11 @@ export class ComfortBandHistoryChart extends ComfortBandChartBase {
     ].filter((e): e is string => Boolean(e));
     // The pointer's point belongs to the data being replaced.
     this._cursorIdx = null;
+
+    // Still followed after that: on a slow machine it may yet come.
+    clearTimeout(this._overdueTimer);
+    this._overdue = false;
+    this._overdueTimer = setTimeout(() => (this._overdue = true), OVERDUE_MS);
 
     const hours = this._hours;
     this._unsubscribe = follow<HistoryResponse>(
@@ -759,7 +776,7 @@ export class ComfortBandHistoryChart extends ComfortBandChartBase {
         )}
       </div>
       <div class="readout">${idle ? nothing : this._readout()}</div>
-      ${this._loading ? html`<div class="status">Loading ${words} of history…</div>` : nothing}
+      ${this._loading ? html`<div class="status">${this._waiting()}</div>` : nothing}
       ${this._error ? html`<div class="status">${this._error}</div>` : nothing}
       ${this._empty
         ? html`<div class="status">
@@ -769,6 +786,12 @@ export class ComfortBandHistoryChart extends ComfortBandChartBase {
       <div class="chart-host ${idle ? 'idle' : ''}" role="img" aria-label=${ariaLabel}></div>
       ${idle ? nothing : this._renderLegend()}
     `;
+  }
+
+  /** What's said while waiting for HA's history. */
+  private _waiting(): string {
+    const history = `${rangeWords(this._hours)} of history`;
+    return this._overdue ? `Home Assistant hasn’t sent ${history} yet.` : `Loading ${history}…`;
   }
 
   /** Shows the last `hours` (#34): a new subscription for that window. */
@@ -782,7 +805,7 @@ export class ComfortBandHistoryChart extends ComfortBandChartBase {
    *  pointer's point, or now's (the last point is now: "Now"), and heating
    *  or cooling then. */
   private _readout(): string {
-    if (this._switching) return `Loading ${rangeWords(this._hours)} of history…`;
+    if (this._switching) return this._waiting();
     const data = this._data;
     const xs = data?.[0];
     if (!data || !xs || xs.length === 0) return '';
