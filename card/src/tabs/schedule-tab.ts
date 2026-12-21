@@ -639,8 +639,10 @@ export class ComfortBandScheduleTab extends LitElement {
     if (!at || !this.hass) return;
     this._confirmingDeleteAt = null;
     const next = this._transitions.filter((t) => t.at !== at);
-    await this._writeSchedule(next);
+    // As the row goes, not once HA answers: by then another question can be
+    // up, with focus on its Cancel (#153).
     this.updateComplete.then(() => this._restoreFocus());
+    await this._writeSchedule(next);
   };
 
   private _onConfirmKeydown = (event: KeyboardEvent) => {
@@ -772,6 +774,17 @@ export class ComfortBandScheduleTab extends LitElement {
       // Not the one before this change, which can hold an earlier change that
       // failed too (#148).
       if (this._transitions === transitions) this._transitions = this._held;
+      // A form open on a change that's no longer in the list closes. Moved
+      // from 12:00 to 09:00, say, the change is back at 12:00, and saving the
+      // form would add a second one (#153).
+      const on = this._editing;
+      const listed = this._transitions.some(
+        (t) => t.at === on?.at && t.low === on.low && t.high === on.high,
+      );
+      if (on && !listed) {
+        this._mode = 'list';
+        this._editing = null;
+      }
       this._profileNotice = refusalWords('Failed to save schedule', err);
       // The rows may have moved under a delete question still up.
       this._confirmingDeleteAt = null;

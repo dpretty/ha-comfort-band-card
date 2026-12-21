@@ -3111,7 +3111,7 @@ let We = class extends Ae {
       if (!t || !this.hass) return;
       this._confirmingDeleteAt = null;
       const n = this._transitions.filter((i) => i.at !== t);
-      await this._writeSchedule(n), this.updateComplete.then(() => this._restoreFocus());
+      this.updateComplete.then(() => this._restoreFocus()), await this._writeSchedule(n);
     }, this._onConfirmKeydown = (e) => {
       e.key === "Escape" && (e.preventDefault(), this._confirmingDeleteAt = null, this.updateComplete.then(() => this._restoreFocus()));
     }, this._onDialogSave = async (e) => {
@@ -3250,7 +3250,11 @@ let We = class extends Ae {
         transitions: e
       }), this._heard === t && (this._held = e);
     } catch (n) {
-      this._transitions === e && (this._transitions = this._held), this._profileNotice = Ei("Failed to save schedule", n), this._confirmingDeleteAt = null, this._focusTrigger = null, this._focusNotice = !0;
+      this._transitions === e && (this._transitions = this._held);
+      const i = this._editing, o = this._transitions.some(
+        (s) => s.at === (i == null ? void 0 : i.at) && s.low === i.low && s.high === i.high
+      );
+      i && !o && (this._mode = "list", this._editing = null), this._profileNotice = Ei("Failed to save schedule", n), this._confirmingDeleteAt = null, this._focusTrigger = null, this._focusNotice = !0;
     }
   }
   render() {
@@ -10126,7 +10130,7 @@ zi = us([
   preview: !1
 });
 console.info(
-  "%c COMFORT-BAND-CARD %c v0.22.29 ",
+  "%c COMFORT-BAND-CARD %c v0.22.30 ",
   "color:white;background:#2196F3;padding:2px 4px;border-radius:3px",
   "color:#000;background:#fff;padding:2px 4px;border-radius:3px"
 );
