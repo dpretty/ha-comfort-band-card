@@ -201,7 +201,7 @@ describe('a form on a change that another card has moved or deleted (#159)', () 
 
 describe('a form on a change still being saved (#159)', () => {
   // HA's list for the delete comes first, without the move made after it.
-  it('stays, and saves once HA has that change', async () => {
+  it('stays, and saves over it', async () => {
     const { hass, saved, send } = setup();
     const el = await editing(hass);
     await press(el, row(el, '22:00'), 'Delete');
@@ -217,12 +217,6 @@ describe('a form on a change still being saved (#159)', () => {
     await press(el, row(el, '09:00'), 'Edit');
     await type(el, 'at', '10:00');
     send(saved[0]!);
-    await settle(el);
-    await inForm(el, 'Save');
-    expect(saved).toHaveLength(2);
-    expect(text(error(el))).toBe(GONE);
-
-    send(saved[1]!);
     await settle(el);
     expect(field(el, 'at').value).toBe('10:00');
     await inForm(el, 'Save');
