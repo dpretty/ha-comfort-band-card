@@ -58,6 +58,21 @@ describe('#160 the error box', () => {
       { at: '', selector: '.error', body: margins },
     ]);
   });
+
+  // The other places' are tested with what HA refuses (#146).
+  it.each(['transition-edit-dialog', 'profile-edit-dialog'] as const)(
+    'has its icon in %s, kept from screen readers',
+    async (tag) => {
+      const el = await mount(tag);
+      el.shadowRoot!.querySelector<HTMLInputElement>('input')!.value = '';
+      el.shadowRoot!.querySelector('input')!.dispatchEvent(new Event('input'));
+      el.shadowRoot!.querySelector<HTMLButtonElement>('.button.primary')!.click();
+      await el.updateComplete;
+      const box = el.shadowRoot!.querySelector('[role="alert"]')!;
+      expect(box.matches('.error')).toBe(true);
+      expect(box.querySelectorAll('svg[aria-hidden="true"] > *')).toHaveLength(2);
+    },
+  );
 });
 
 describe('#160 the schedule form’s error', () => {
@@ -84,14 +99,6 @@ describe('#160 the schedule form’s error', () => {
     return { el, scrolled };
   }
   const BELOW = 'Lowest must be below highest.';
-
-  it('is an alert, its icon kept from screen readers', async () => {
-    const { el } = await form();
-    await save(el);
-    expect(words(el)).toBe(BELOW);
-    expect(error(el)!.getAttribute('role')).toBe('alert');
-    expect(error(el)!.querySelector('svg')!.getAttribute('aria-hidden')).toBe('true');
-  });
 
   it.each([
     ['the time isn’t one', { at: '6', low: 19, high: 22 }, 'Time must be HH:MM (24h, e.g. 06:00).'],
@@ -169,6 +176,14 @@ describe('#160 the schedule form’s error', () => {
     expect(saved).toHaveBeenCalledOnce();
     expect(error(el)).toBeNull();
     expect(scrolled).toHaveLength(1);
+  });
+
+  it('goes as the form is given another change', async () => {
+    const { el } = await form();
+    await save(el);
+    el.transition = { at: '12:00', low: 18, high: 24 };
+    await el.updateComplete;
+    expect(error(el)).toBeNull();
   });
 
   // Save keeps the focus it had: a button drawn again would lose it.
