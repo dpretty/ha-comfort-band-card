@@ -5303,10 +5303,12 @@ Xt.styles = [
         justify-content: flex-end;
         gap: var(--cb-gap-sm);
       }
-      /* The error shows here later, and nothing scrolls then: as much room as
-         a long one needs, with the buttons', to be in view (#160). */
+      /* An error shows here later, and nothing scrolls then (#160). Below:
+         with the buttons' own height, room for about four lines of one. Above:
+         the top of this is in view, so a browser that keeps what's in view
+         still, as something's added, doesn't put the error above the edge. */
       .end {
-        scroll-margin-bottom: calc(3 * var(--cb-gap-md));
+        scroll-margin-block: var(--cb-gap-md) calc(3 * var(--cb-gap-md));
       }
       .button {
         font: inherit;
