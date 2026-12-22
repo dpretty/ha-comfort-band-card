@@ -1,6 +1,8 @@
-import { afterEach, describe, expect, it, vi } from 'vitest';
+import { afterEach, describe, expect, it, onTestFinished, vi } from 'vitest';
 import '../src/tabs/schedule-tab.js';
+import { ASK_AGAIN_MS } from '../src/follow.js';
 import type { ComfortBandScheduleTab } from '../src/tabs/schedule-tab.js';
+import type { ZoneEntities } from '../src/helpers.js';
 import type { HassConnection, HomeAssistant, ProfileSchedule, Transition } from '../src/types.js';
 import { mount, teardown } from './_fixture.js';
 
@@ -61,12 +63,27 @@ const withProfile = (hass: HomeAssistant, state: string): HomeAssistant => ({
  *  each list sent to it, and `answers` how to accept or refuse it. It sends a
  *  list, and answers, only as told, but for the first of each. With `follows`
  *  off it sends none after a save, and with `other` off it refuses to send
- *  OTHER, then doesn't answer. */
+ *  OTHER, then doesn't answer. While it starts again, it doesn't know what's
+ *  asked; once done, it sends each list only as told. */
 function setup({ follows = true, other = true } = {}) {
   const saved: Transition[][] = [];
   const answers: { accept: () => void; refuse: () => void }[] = [];
   let listener: Listener;
   let asked = 0;
+  const on: Record<string, () => void> = {};
+  let starting = false;
+  let started = false;
+  const start = {
+    again: () => {
+      on.disconnected!();
+      starting = true;
+      on.ready!();
+    },
+    done: () => {
+      starting = false;
+      started = true;
+    },
+  };
   const send = (next: Transition[]) => {
     const list = next.map((t) => ({ ...t }));
     listener({ schedule: { baseline: list, current: list } });
@@ -76,6 +93,7 @@ function setup({ follows = true, other = true } = {}) {
     devices: {},
     entities: {},
     connection: {
+      addEventListener: (event, f) => void (on[event] = f),
       subscribeMessage: (async (
         callback: Listener,
         { zone, profile }: { zone: string; profile: string },
@@ -86,7 +104,8 @@ function setup({ follows = true, other = true } = {}) {
           if (asked++ > 0) return new Promise(() => {});
           throw { message: 'not now' };
         }
-        void Promise.resolve().then(() => send(home ? HOME : OTHER));
+        if (starting) throw { code: 'unknown_command', message: 'Unknown command.' };
+        if (!started) void Promise.resolve().then(() => send(home ? HOME : OTHER));
         return () => {};
       }) as unknown as HassConnection['subscribeMessage'],
     },
@@ -105,13 +124,16 @@ function setup({ follows = true, other = true } = {}) {
     if (follows) send(saved[n]!);
     answers[n]!.accept();
   };
-  return { hass: withProfile(core, 'home'), saved, answers, send, take };
+  return { hass: withProfile(core, 'home'), saved, answers, send, take, start };
 }
+
+/** The real one, whatever a test fakes. */
+const realTimeout = setTimeout;
 
 async function settle(el: ComfortBandScheduleTab): Promise<void> {
   for (let i = 0; i < 3; i++) {
     await el.updateComplete;
-    await new Promise((r) => setTimeout(r, 0));
+    await new Promise((r) => realTimeout(r, 0));
   }
 }
 
@@ -242,6 +264,48 @@ describe('changes made quickly, one after another (#161)', () => {
     ]);
   });
 
+  it('starts one after the last, as the newest save has it', async () => {
+    const { hass } = setup();
+    const el = await editing(hass);
+    await remove(el, '06:00');
+    await press(el, row(el, '22:00'), 'Edit');
+    await type(el, 'at', '21:00');
+    await type(el, 'low', '16.5');
+    await type(el, 'high', '25.5');
+    await inForm(el, 'Save');
+    await press(el, el.shadowRoot!, '+ Add a change');
+    expect(['at', 'low', 'high'].map((name) => field(el, name).value)).toEqual([
+      '21:15',
+      '16.5',
+      '25.5',
+    ]);
+  });
+
+  it('keeps what’s typed in one being added', async () => {
+    const { hass, take } = setup();
+    const el = await editing(hass);
+    await remove(el, '06:00');
+    await press(el, el.shadowRoot!, '+ Add a change');
+    await type(el, 'at', '15:00');
+    await type(el, 'low', '16.5');
+    take(0);
+    await settle(el);
+    expect(field(el, 'at').value).toBe('15:00');
+    expect(field(el, 'low').value).toBe('16.5');
+  });
+
+  it('keeps one that’s the same as before, over another card’s', async () => {
+    const { hass, saved, send } = setup();
+    const el = await editing(hass);
+    await press(el, row(el, '12:00'), 'Edit');
+    await inForm(el, 'Save');
+    expect(saved).toEqual([HOME]);
+    send(ELSEWHERE);
+    await settle(el);
+    await remove(el, '06:00');
+    expect(times(saved.at(-1))).toEqual(['12:00', '22:00']);
+  });
+
   // The second makes 12:00's range the same as the one before it.
   it('leaves the chart and the rows’ marks as they are', async () => {
     const { hass, take } = setup();
@@ -274,6 +338,34 @@ describe('changes made quickly, one after another (#161)', () => {
     await settle(el);
     expect(el.shadowRoot!.activeElement).toBe(focused);
     expect(el.shadowRoot!.querySelector('li.row.confirm')).toBeTruthy();
+  });
+
+  it('marks the one in force', async () => {
+    vi.useFakeTimers({ toFake: ['Date'], now: Date.UTC(2026, 9, 23, 12, 30) });
+    onTestFinished(() => void vi.useRealTimers());
+    const { hass } = setup();
+    const OWN = 'select.gym_schedule_assignment';
+    hass.states[OWN] = {
+      ...hass.states[SELECT]!,
+      entity_id: OWN,
+      attributes: { schedule_id: null },
+    };
+    const el = await editing(hass);
+    el.entities = { scheduleAssignment: OWN } as unknown as ZoneEntities;
+    await settle(el);
+    const chart = el.shadowRoot!.querySelector('comfort-band-schedule-chart')!;
+    const marked = () =>
+      Array.from(el.shadowRoot!.querySelectorAll('[aria-current]')).map((r) =>
+        r.getAttribute('data-at'),
+      );
+    expect(marked()).toEqual(['12:00']);
+    await remove(el, '22:00');
+    await remove(el, '06:00');
+    expect(marked()).toEqual(['12:00']);
+    expect(chart.now).toBe(12 * 60 + 30);
+    // With none left, the schedule isn't what's in force.
+    await remove(el, '12:00');
+    expect(chart.now).toBeNull();
   });
 
   it('shows HA’s list once it has the last of them', async () => {
@@ -423,6 +515,23 @@ describe('another card’s change, with a save waiting (#161)', () => {
     expect(rows(el)).toEqual(['09:00']);
   });
 
+  it('shows so with the first answered too, and one temperature apart from it', async () => {
+    const { hass, answers, saved, send } = setup();
+    const el = await editing(hass);
+    await remove(el, '06:00');
+    await remove(el, '22:00');
+    send(saved[0]!);
+    const theirs = [{ ...HOME[1]!, low: 18.5 }, HOME[2]!];
+    send(theirs);
+    answers[0]!.accept();
+    await settle(el);
+    expect(rows(el)).toEqual(['12:00']);
+    answers[1]!.refuse();
+    await settle(el);
+    const chart = el.shadowRoot!.querySelector('comfort-band-schedule-chart')!;
+    expect(chart.transitions).toEqual(theirs);
+  });
+
   it('shows once the save is refused', async () => {
     const { hass, answers, send } = setup();
     const el = await editing(hass);
@@ -458,7 +567,43 @@ describe('a list from HA not quite the one waiting (#161)', () => {
   });
 });
 
+// Behind a form, the tab asks for its list again as HA starts. The form is
+// saved with that list on its way.
+it('a change saved before HA sends the list it had refused shows with it (#161)', async () => {
+  vi.useFakeTimers({ toFake: ['setTimeout', 'clearTimeout'] });
+  onTestFinished(() => void vi.useRealTimers());
+  const { hass, send, start } = setup();
+  const el = await editing(hass);
+  await press(el, row(el, '12:00'), 'Edit');
+  await type(el, 'at', '11:00');
+  start.again();
+  await settle(el);
+  start.done();
+  await vi.advanceTimersByTimeAsync(ASK_AGAIN_MS);
+  await inForm(el, 'Save');
+  const error = () => text(el.shadowRoot!.querySelector('.error'));
+  expect(error()).toBe('Failed to load schedule: Unknown command.');
+  send(HOME);
+  await settle(el);
+  expect(error()).toBeUndefined();
+  expect(rows(el)).toEqual(['06:00', '11:00', '22:00']);
+});
+
 describe('with HA not sending its list (#161)', () => {
+  it('keeps the notice as it accepts a later change', async () => {
+    const { hass, answers } = setup({ follows: false });
+    const el = await editing(hass);
+    const notice = () => text(el.shadowRoot!.querySelector('.profile-notice'));
+    await remove(el, '06:00');
+    await remove(el, '22:00');
+    answers[0]!.refuse();
+    await settle(el);
+    expect(notice()).toBe('Failed to save schedule: it said no');
+    answers[1]!.accept();
+    await settle(el);
+    expect(notice()).toBe('Failed to save schedule: it said no');
+  });
+
   it('goes by its answers', async () => {
     const { hass, answers, saved, take } = setup({ follows: false });
     const el = await editing(hass);

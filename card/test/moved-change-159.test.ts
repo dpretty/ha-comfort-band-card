@@ -71,14 +71,14 @@ const field = (el: ComfortBandScheduleTab, name: string) =>
   form(el)!.shadowRoot!.querySelector<HTMLInputElement>(`input[name="${name}"]`)!;
 const row = (el: ComfortBandScheduleTab, at: string) =>
   el.shadowRoot!.querySelector(`li.row[data-at="${at}"]`)!;
+const button = (within: ParentNode, label: string) =>
+  Array.from(within.querySelectorAll<HTMLButtonElement>('button')).find((b) => text(b) === label)!;
 const rows = (el: ComfortBandScheduleTab) =>
   Array.from(el.shadowRoot!.querySelectorAll('li.row')).map((r) => r.getAttribute('data-at'));
 const times = (list: Transition[] | undefined) => list?.map((t) => t.at);
 
 async function press(el: ComfortBandScheduleTab, within: ParentNode, label: string) {
-  Array.from(within.querySelectorAll<HTMLButtonElement>('button'))
-    .find((b) => text(b) === label)!
-    .click();
+  button(within, label).click();
   await settle(el);
 }
 const inForm = (el: ComfortBandScheduleTab, label: string) =>
@@ -100,27 +100,33 @@ describe('a form on a change that another card has moved or deleted (#159)', () 
     ['deleted', DELETED, ['06:00', '22:00']],
     ['deleted with the whole schedule', null, []],
   ])('%s', (_what, list, left) => {
-    it.each(['Save', 'Delete'])('writes nothing on %s, and says why', async (button) => {
+    it.each(['Save', 'Delete'])('writes nothing on %s, and says why', async (label) => {
       const { hass, saved, send } = setup();
       const el = await editing(hass);
       await press(el, row(el, '12:00'), 'Edit');
       await type(el, 'at', '11:00');
       await type(el, 'low', '19.5');
+      await type(el, 'high', '25.5');
       send(list);
       await settle(el);
       expect(error(el)).toBeNull();
 
-      await inForm(el, button);
+      const pressed = button(form(el)!.shadowRoot!, label);
+      pressed.focus();
+      await inForm(el, label);
       expect(saved).toEqual([]);
       expect(text(error(el))).toBe(GONE);
       expect(error(el)!.getAttribute('role')).toBe('alert');
+      expect(form(el)!.shadowRoot!.activeElement).toBe(pressed);
       // What was typed is kept, to make again.
       expect(field(el, 'at').value).toBe('11:00');
       expect(field(el, 'low').value).toBe('19.5');
+      expect(field(el, 'high').value).toBe('25.5');
 
       await inForm(el, 'Cancel');
       expect(form(el)).toBeNull();
       expect(rows(el)).toEqual(left);
+      expect(el.shadowRoot!.querySelector('.profile-notice')).toBeNull();
       expect(saved).toEqual([]);
     });
   });
@@ -151,6 +157,42 @@ describe('a form on a change that another card has moved or deleted (#159)', () 
     await inForm(el, 'Save');
     await inForm(el, 'Cancel');
     expect(text(el.shadowRoot!.activeElement)).toBe('+ Add a change');
+  });
+
+  describe('once it’s back', () => {
+    async function back() {
+      const ha = setup();
+      const el = await editing(ha.hass);
+      await press(el, row(el, '12:00'), 'Edit');
+      await type(el, 'at', '11:00');
+      ha.send(MOVED);
+      await settle(el);
+      await inForm(el, 'Save');
+      ha.send(HOME);
+      await settle(el);
+      expect(text(error(el))).toBe(GONE);
+      return { el, saved: ha.saved };
+    }
+
+    it('can be deleted', async () => {
+      const { el, saved } = await back();
+      await inForm(el, 'Delete');
+      expect(form(el)).toBeNull();
+      expect(saved).toEqual([DELETED]);
+    });
+
+    it('can be saved', async () => {
+      const { el, saved } = await back();
+      await inForm(el, 'Save');
+      expect(form(el)).toBeNull();
+      expect(saved).toEqual([[HOME[0], { ...HOME[1], at: '11:00' }, HOME[2]]]);
+    });
+
+    it('takes focus back on Cancel', async () => {
+      const { el } = await back();
+      await inForm(el, 'Cancel');
+      expect(el.shadowRoot!.activeElement).toBe(button(row(el, '12:00'), 'Edit'));
+    });
   });
 
   it('deletes a change that another card has given another range', async () => {

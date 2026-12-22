@@ -98,7 +98,14 @@ describe('transition-edit-dialog', () => {
     const el = await dialog({ transition: { at: '06:00', low: 19, high: 22 }, isNew: false });
     const fire = vi.fn();
     el.addEventListener('dialog-delete', fire);
-    (el.shadowRoot!.querySelector('.button.danger') as HTMLButtonElement).click();
-    expect(fire.mock.calls[0][0].detail).toEqual({ at: '06:00' });
+    const at = el.shadowRoot!.querySelector<HTMLInputElement>('input[name="at"]')!;
+    // Another change can be at the time typed, or it may not be a time.
+    for (const typed of ['06:00', '22:00', '9']) {
+      at.value = typed;
+      at.dispatchEvent(new Event('input'));
+      (el.shadowRoot!.querySelector('.button.danger') as HTMLButtonElement).click();
+      expect(fire.mock.lastCall![0].detail).toEqual({ at: '06:00' });
+    }
+    expect(fire).toHaveBeenCalledTimes(3);
   });
 });
