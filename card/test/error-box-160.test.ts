@@ -4,6 +4,7 @@ import '../src/tabs/schedule-tab.js';
 import '../src/tabs/settings-tab.js';
 import type { TransitionEditDialog } from '../src/transition-edit-dialog.js';
 import { cssRules } from './_css.js';
+import type { ZoneEntities } from '../src/helpers.js';
 import type { HomeAssistant } from '../src/types.js';
 import { mount, stubConnection, teardown } from './_fixture.js';
 
@@ -74,14 +75,17 @@ describe('#160 the error box', () => {
     ]);
   });
 
-  it.each(['transition-edit-dialog', 'profile-edit-dialog', 'comfort-band-profiles-tab'])(
-    'leaves room below %s’s buttons for their focus ring',
-    (tag) => {
-      expect(cssRules(tag).filter((r) => r.selector.includes('.end'))).toEqual([
-        { at: '', selector: '.end', body: 'scroll-margin-bottom: var(--cb-gap-md);' },
-      ]);
-    },
-  );
+  const ROOM = {
+    'transition-edit-dialog': ['var(--cb-gap-md)'],
+    'profile-edit-dialog': ['var(--cb-gap-md)'],
+    // The last counts. HA's refusal shows here later, and nothing scrolls then.
+    'comfort-band-profiles-tab': ['var(--cb-gap-md)', 'calc(3 * var(--cb-gap-md))'],
+  };
+  it.each(Object.entries(ROOM))('leaves room below %s’s buttons', (tag, rooms) => {
+    expect(cssRules(tag).filter((r) => r.selector.includes('.end'))).toEqual(
+      rooms.map((room) => ({ at: '', selector: '.end', body: `scroll-margin-bottom: ${room};` })),
+    );
+  });
 
   // The other places' are tested with what HA refuses (#146).
   it.each(['transition-edit-dialog', 'profile-edit-dialog'] as const)(
@@ -94,7 +98,10 @@ describe('#160 the error box', () => {
       await el.updateComplete;
       const box = el.shadowRoot!.querySelector('[role="alert"]')!;
       expect(box.matches('.error')).toBe(true);
-      expect(box.querySelectorAll('svg[aria-hidden="true"] > *')).toHaveLength(2);
+      expect(box.querySelector('svg')!.outerHTML.replace(/<!--.*?-->|\s*\n\s*/g, '')).toBe(
+        '<svg viewBox="0 0 24 24" aria-hidden="true">' +
+          '<circle cx="12" cy="12" r="9"></circle><path d="M12 7v6m0 2v2"></path></svg>',
+      );
     },
   );
 });
@@ -144,15 +151,17 @@ describe('#160 the schedule form’s error', () => {
     expect(root(el).querySelectorAll('.error')).toHaveLength(1);
   });
 
+  // As the tab does: it answers the form's Save while that's being pressed.
   it('is a new node each time the tab refuses it', async () => {
-    const { el } = await form();
-    el.refuse('It has gone.');
-    await el.updateComplete;
+    const { el, scrolled } = await form({ at: '06:00', low: 19, high: 22 });
+    el.addEventListener('dialog-save', () => el.refuse('It has gone.'));
+    await save(el);
     const first = error(el);
-    el.refuse('It has gone.');
-    await el.updateComplete;
+    expect(words(el)).toBe('It has gone.');
+    await save(el);
     expect(words(el)).toBe('It has gone.');
     expect(error(el)).not.toBe(first);
+    expect(scrolled).toHaveLength(2);
   });
 
   it('is the same node, and doesn’t scroll, as something is typed', async () => {
@@ -177,6 +186,7 @@ describe('#160 the schedule form’s error', () => {
       for (const name of ['primary', 'secondary', 'danger'])
         expect(node.contains(root(el).querySelector(`.button.${name}`))).toBe(true);
       expect(node.querySelector('input')).toBeNull();
+      expect([...node.children].map((c) => c.className)).toEqual(['error', 'actions']);
     }
   });
 
@@ -212,93 +222,146 @@ describe('#160 the schedule form’s error', () => {
   });
 });
 
-// Taller than the words were, the box would show less of itself in these on a
-// short screen than they did.
-describe('#160 the profile errors with buttons below them', () => {
+describe('#160 the errors under Advanced', () => {
   const SELECT = 'select.comfort_band_profiles_active_profile';
-  const hass = (callService: HomeAssistant['callService']): HomeAssistant => ({
-    states: {
-      [SELECT]: {
-        entity_id: SELECT,
-        state: 'home',
-        attributes: { options: ['home', 'away'], default_profile: 'home', descriptions: {} },
-        last_changed: '',
-        last_updated: '',
-      },
-    },
-    devices: {
-      pm: {
-        id: 'pm',
-        identifiers: [['comfort_band', 'profile_manager']],
-        name: 'Profiles',
-        name_by_user: null,
-        area_id: null,
-      },
-    },
-    entities: {
-      [SELECT]: {
-        entity_id: SELECT,
-        platform: 'comfort_band',
-        device_id: 'pm',
-        translation_key: 'active_profile',
-      },
-    } as unknown as HomeAssistant['entities'],
-    connection: stubConnection(),
-    callService,
-    callWS: vi.fn(),
+  const FAN = 'switch.gym_fan_control_enabled';
+  const st = (entity_id: string, state: string, attributes = {}) => ({
+    entity_id,
+    state,
+    attributes,
+    last_changed: '',
+    last_updated: '',
   });
+  /** HA with two profiles and a switch, refusing each call once told to. */
+  function refusing() {
+    const calls: Array<(reason: Error) => void> = [];
+    const hass: HomeAssistant = {
+      states: {
+        [SELECT]: st(SELECT, 'home', {
+          options: ['home', 'away'],
+          default_profile: 'home',
+          descriptions: {},
+        }),
+        [FAN]: st(FAN, 'off'),
+      },
+      devices: {
+        pm: {
+          id: 'pm',
+          identifiers: [['comfort_band', 'profile_manager']],
+          name: 'Profiles',
+          name_by_user: null,
+          area_id: null,
+        },
+      },
+      entities: {
+        [SELECT]: {
+          entity_id: SELECT,
+          platform: 'comfort_band',
+          device_id: 'pm',
+          translation_key: 'active_profile',
+        },
+      } as unknown as HomeAssistant['entities'],
+      connection: stubConnection(),
+      callService: vi.fn(() => new Promise<void>((_, reject) => calls.push(reject))),
+      callWS: vi.fn(),
+    };
+    return { hass, refuse: () => calls.shift()!(new Error('it said no')) };
+  }
+  type Tab = HTMLElement & { updateComplete: Promise<boolean> };
+  const settle = async (el: Tab) => {
+    for (let i = 0; i < 3; i++) await new Promise((r) => setTimeout(r, 0));
+    await el.updateComplete;
+  };
+  const press = async (el: Tab, selector: string) => {
+    const button = el.shadowRoot!.querySelector<HTMLElement>(selector)!;
+    button.focus();
+    button.click();
+    await settle(el);
+  };
+  const says = (el: Tab) => el.shadowRoot!.querySelector('.error')?.textContent!.trim();
 
-  it('are scrolled into view with them in the form, and not as the name is typed', async () => {
+  // Taller than the words were, the box would show less of itself on a short
+  // screen than they did in these two.
+  it('scrolls the profile form’s into view with its buttons, only as it shows', async () => {
     const el = await mount('profile-edit-dialog', { mode: 'create', existingNames: ['home'] });
     const scrolled = watchScrolling();
     const save = el.shadowRoot!.querySelector<HTMLButtonElement>('.button.primary')!;
+    const name = el.shadowRoot!.querySelector('input')!;
+    const type = async (value: string) => {
+      name.value = value;
+      name.dispatchEvent(new Event('input'));
+      await el.updateComplete;
+    };
+    name.focus();
     save.click();
     await el.updateComplete;
-    const name = el.shadowRoot!.querySelector('input')!;
-    name.value = 'home';
-    name.dispatchEvent(new Event('input'));
+    expect(scrolled).toHaveLength(1);
+    const { node, how, error } = scrolled[0]!;
+    expect([how, error]).toEqual([{ block: 'nearest' }, 'Name cannot be empty.']);
+    expect([...node.children].map((c) => c.className)).toEqual(['error', 'actions']);
+    expect(node.contains(save)).toBe(true);
+    expect(el.shadowRoot!.activeElement).toBe(name);
+    await type('home');
+    // The tab hands it the names again as anything in the house changes.
+    el.existingNames = ['home', 'away'];
     await el.updateComplete;
-    expect(scrolled).toEqual([
-      { node: expect.anything(), how: { block: 'nearest' }, error: 'Name cannot be empty.' },
-    ]);
-    expect(scrolled[0]!.node.contains(save)).toBe(true);
-    expect(scrolled[0]!.node.querySelector('input')).toBeNull();
+    expect(scrolled).toHaveLength(1);
     save.click();
     await el.updateComplete;
     expect(scrolled.map((s) => s.error).slice(1)).toEqual(['Profile home already exists.']);
-    name.value = 'weekend';
-    name.dispatchEvent(new Event('input'));
+    await type('weekend');
     save.click();
     await el.updateComplete;
-    expect(el.shadowRoot!.querySelector('.error')).toBeNull();
+    expect(says(el)).toBeUndefined();
     expect(scrolled).toHaveLength(2);
   });
 
-  it('are scrolled into view with them in the delete question, each time HA refuses', async () => {
-    const el = await mount('comfort-band-profiles-tab', {
-      hass: hass(vi.fn().mockRejectedValue(new Error('it said no'))),
-    });
-    const press = async (selector: string) => {
-      el.shadowRoot!.querySelector<HTMLElement>(selector)!.click();
-      for (let i = 0; i < 3; i++) await new Promise((r) => setTimeout(r, 0));
-    };
-    await press('li[data-profile="away"] .overflow');
-    await press('.menu button.danger');
+  // HA can refuse much later, with the user busy elsewhere in the panel.
+  it('scrolls to the delete question’s buttons as Delete is pressed, not as HA refuses', async () => {
+    const { hass, refuse } = refusing();
+    const el = await mount('comfort-band-profiles-tab', { hass });
+    await press(el, 'li[data-profile="away"] .overflow');
+    await press(el, '.menu button.danger');
     const scrolled = watchScrolling();
-    await press('.confirm-actions .danger');
-    await press('.confirm-actions .danger');
-    const once = {
-      node: expect.anything(),
-      how: { block: 'nearest' },
-      error: 'Failed to delete profile: it said no',
-    };
-    expect(scrolled).toEqual([once, once]);
-    // HA hands the tab a new `hass` as anything in the house changes.
-    el.hass = { ...el.hass! };
-    await el.updateComplete;
-    expect(el.shadowRoot!.querySelector('.error')).not.toBeNull();
+    await press(el, '.confirm-actions .danger');
+    expect(scrolled).toHaveLength(1);
+    const { node, how } = scrolled[0]!;
+    expect(how).toEqual({ block: 'nearest' });
+    expect([...node.children].map((c) => c.className)).toEqual(['confirm-actions']);
+    refuse();
+    await settle(el);
+    expect(says(el)).toBe('Failed to delete profile: it said no');
+    expect([...node.children].map((c) => c.className)).toEqual(['error', 'confirm-actions']);
+    el.hass = { ...hass };
+    await settle(el);
+    expect(scrolled).toHaveLength(1);
+    await press(el, '.confirm-actions .danger');
     expect(scrolled).toHaveLength(2);
-    expect(scrolled[0]!.node.querySelectorAll('button')).toHaveLength(2);
-    expect(scrolled[0]!.node.querySelector('h3, p')).toBeNull();
+  });
+
+  // Above the form or the settings, not by the button pressed: left as it was.
+  it('scrolls to neither of those above what was pressed', async () => {
+    const { hass, refuse } = refusing();
+    const profiles = await mount('comfort-band-profiles-tab', { hass });
+    await press(profiles, '.new-profile');
+    const settings = await mount('comfort-band-settings-tab', {
+      hass,
+      entities: { fanControlEnabled: FAN } as ZoneEntities,
+      section: 'fan',
+    });
+    const scrolled = watchScrolling();
+    profiles
+      .shadowRoot!.querySelector('profile-edit-dialog')!
+      .dispatchEvent(
+        new CustomEvent('dialog-save', { detail: { name: 'weekend', description: '' } }),
+      );
+    refuse();
+    await settle(profiles);
+    await press(settings, 'button[role="switch"]');
+    refuse();
+    await settle(settings);
+    expect(says(profiles)).toBe('Failed to save profile: it said no');
+    expect(says(settings)).toBe('That setting couldn’t be changed: it said no');
+    expect(scrolled).toEqual([]);
   });
 });

@@ -108,7 +108,6 @@ export class ComfortBandProfilesTab extends LitElement {
   }
 
   protected override updated(changed: Map<string | number | symbol, unknown>): void {
-    if (changed.has('_error') && this._error) showWithButtons(this.renderRoot);
     // Move keyboard focus into the menu only when it was opened by the
     // keyboard. Pointer (mouse / touch) opens already have a sensible
     // focus target (the ⋮ button); stealing it would surprise the user.
@@ -328,6 +327,11 @@ export class ComfortBandProfilesTab extends LitElement {
         display: flex;
         justify-content: flex-end;
         gap: var(--cb-gap-sm);
+      }
+      /* The error shows here later, and nothing scrolls then: as much room as
+         a long one needs, with the buttons', to be in view (#160). */
+      .end {
+        scroll-margin-bottom: calc(3 * var(--cb-gap-md));
       }
       .button {
         font: inherit;
@@ -559,6 +563,9 @@ export class ComfortBandProfilesTab extends LitElement {
     this._busy = true;
     // Same retry-stale-error rationale as `_onDialogSave`.
     this._error = null;
+    // Now, not as HA refuses, which can be much later: the buttons wholly in
+    // view leave an error room to show where they were (#160).
+    showWithButtons(this.renderRoot);
     try {
       await deleteProfile(this.hass, { name: target });
       this._mode = 'list';

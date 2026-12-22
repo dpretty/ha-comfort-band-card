@@ -70,9 +70,10 @@ export function errorBox(words: string): TemplateResult {
   </div>`;
 }
 
-/** Brings an error just shown in `root` into view with the buttons below it,
- *  scrolling as little as that takes: it pushes them down, out of view on a
- *  short screen. Nothing where it has no buttons below it. */
+/** Brings `root`'s `.end` into view: the buttons, and the error above them if
+ *  one is up, which pushes them down, out of view on a short screen. Scrolls as
+ *  little as that takes. Only for the moment a button is pressed: later, the
+ *  user can have scrolled on, and be about to press something else. */
 export function showWithButtons(root: ParentNode): void {
   root.querySelector('.end')?.scrollIntoView({ block: 'nearest' });
 }

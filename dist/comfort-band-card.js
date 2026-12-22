@@ -4854,7 +4854,7 @@ let Xt = class extends Te {
     }, this._onConfirmDelete = async () => {
       if (!this.hass || !this._target || this._busy) return;
       const e = this._target;
-      this._busy = !0, this._error = null;
+      this._busy = !0, this._error = null, Fr(this.renderRoot);
       try {
         await qu(this.hass, { name: e }), this._mode = "list", this._target = null, this._error = null, this._restoreFocusAfterDialog();
       } catch (t) {
@@ -4871,7 +4871,7 @@ let Xt = class extends Te {
     document.removeEventListener("click", this._onDocumentClick, !0), super.disconnectedCallback();
   }
   updated(e) {
-    e.has("_error") && this._error && Fr(this.renderRoot), e.has("_openMenu") && this._openMenu !== null && this._menuOpenedByKeyboard && requestAnimationFrame(() => {
+    e.has("_openMenu") && this._openMenu !== null && this._menuOpenedByKeyboard && requestAnimationFrame(() => {
       var t, n;
       !this._menuOpenedByKeyboard || this._openMenu === null || (n = (t = this.shadowRoot) == null ? void 0 : t.querySelector('.menu button[role="menuitem"]:not([disabled])')) == null || n.focus();
     }), e.has("_mode") && this._mode === "confirm-delete" && requestAnimationFrame(() => {
@@ -5302,6 +5302,11 @@ Xt.styles = [
         display: flex;
         justify-content: flex-end;
         gap: var(--cb-gap-sm);
+      }
+      /* The error shows here later, and nothing scrolls then: as much room as
+         a long one needs, with the buttons', to be in view (#160). */
+      .end {
+        scroll-margin-bottom: calc(3 * var(--cb-gap-md));
       }
       .button {
         font: inherit;
