@@ -16,7 +16,7 @@
 
 import { LitElement, html, css } from 'lit';
 import { customElement, property, query, state } from 'lit/decorators.js';
-import { errorBox, errorBoxStyles } from './error-box.js';
+import { errorBox, errorBoxStyles, showWithButtons } from './error-box.js';
 import { tokens } from './styles.js';
 
 export type ProfileDialogMode = 'create' | 'clone' | 'rename';
@@ -148,6 +148,7 @@ export class ProfileEditDialog extends LitElement {
         this._nameInput?.select();
       });
     }
+    if (changed.has('_error') && this._error) showWithButtons(this.renderRoot);
   }
 
   private _onSave = (): void => {
@@ -236,14 +237,16 @@ export class ProfileEditDialog extends LitElement {
             />
           </label>`
         : null}
-      ${this._error ? errorBox(this._error) : null}
-      <div class="actions">
-        <button class="button secondary" ?disabled=${this.busy} @click=${this._onCancel}>
-          Cancel
-        </button>
-        <button class="button primary" ?disabled=${this.busy} @click=${this._onSave}>
-          ${this.busy ? 'Saving…' : 'Save'}
-        </button>
+      <div class="end">
+        ${this._error ? errorBox(this._error) : null}
+        <div class="actions">
+          <button class="button secondary" ?disabled=${this.busy} @click=${this._onCancel}>
+            Cancel
+          </button>
+          <button class="button primary" ?disabled=${this.busy} @click=${this._onSave}>
+            ${this.busy ? 'Saving…' : 'Save'}
+          </button>
+        </div>
       </div>
     `;
   }

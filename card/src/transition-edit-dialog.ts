@@ -14,7 +14,7 @@
 import { LitElement, html, css } from 'lit';
 import { customElement, property, query, state } from 'lit/decorators.js';
 import { keyed } from 'lit/directives/keyed.js';
-import { errorBox, errorBoxStyles } from './error-box.js';
+import { errorBox, errorBoxStyles, showWithButtons } from './error-box.js';
 import type { Transition } from './types.js';
 import { tokens } from './styles.js';
 
@@ -34,7 +34,6 @@ export class TransitionEditDialog extends LitElement {
   private _errors = 0;
 
   @query('input[name="at"]') private _atInput?: HTMLInputElement;
-  @query('.end') private _end?: HTMLElement;
 
   public static override styles = [
     tokens,
@@ -98,10 +97,6 @@ export class TransitionEditDialog extends LitElement {
       .error {
         margin-bottom: var(--cb-gap-md);
       }
-      /* Scrolled into view, room for the buttons' focus ring below them. */
-      .end {
-        scroll-margin-bottom: var(--cb-gap-md);
-      }
       .actions {
         display: flex;
         justify-content: flex-end;
@@ -150,10 +145,8 @@ export class TransitionEditDialog extends LitElement {
     queueMicrotask(() => this._atInput?.focus());
   }
 
-  /** An error pushes the buttons down, out of view on a short screen: it's
-   *  brought into view with them, as little as that takes (#160). */
   protected override updated(changed: Map<string | number | symbol, unknown>): void {
-    if (changed.has('_error') && this._error) this._end?.scrollIntoView({ block: 'nearest' });
+    if (changed.has('_error') && this._error) showWithButtons(this.renderRoot);
   }
 
   /** Says `why` the form can't be saved or deleted from. */

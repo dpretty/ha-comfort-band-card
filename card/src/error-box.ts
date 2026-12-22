@@ -11,7 +11,8 @@
 
 import { css, html, type TemplateResult } from 'lit';
 
-/** Where a box sits, its margins, is up to what shows it. */
+/** Where a box sits, its margins, is up to what shows it. `.end` holds one
+ *  with the buttons below it, where there are any. */
 export const errorBoxStyles = css`
   .error {
     position: relative;
@@ -53,6 +54,10 @@ export const errorBoxStyles = css`
       color: inherit;
     }
   }
+  /* Scrolled into view, room for the buttons' focus ring below them. */
+  .end {
+    scroll-margin-bottom: var(--cb-gap-md);
+  }
 `;
 
 export function errorBox(words: string): TemplateResult {
@@ -63,4 +68,11 @@ export function errorBox(words: string): TemplateResult {
     </svg>
     <span>${words}</span>
   </div>`;
+}
+
+/** Brings an error just shown in `root` into view with the buttons below it,
+ *  scrolling as little as that takes: it pushes them down, out of view on a
+ *  short screen. Nothing where it has no buttons below it. */
+export function showWithButtons(root: ParentNode): void {
+  root.querySelector('.end')?.scrollIntoView({ block: 'nearest' });
 }

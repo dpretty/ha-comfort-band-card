@@ -49,7 +49,7 @@ import {
 } from '../services.js';
 import type { HomeAssistant } from '../types.js';
 import { tokens } from '../styles.js';
-import { errorBox, errorBoxStyles } from '../error-box.js';
+import { errorBox, errorBoxStyles, showWithButtons } from '../error-box.js';
 
 type DialogMode = 'create' | 'clone' | 'rename';
 type Mode = 'list' | DialogMode | 'confirm-delete';
@@ -108,6 +108,7 @@ export class ComfortBandProfilesTab extends LitElement {
   }
 
   protected override updated(changed: Map<string | number | symbol, unknown>): void {
+    if (changed.has('_error') && this._error) showWithButtons(this.renderRoot);
     // Move keyboard focus into the menu only when it was opened by the
     // keyboard. Pointer (mouse / touch) opens already have a sensible
     // focus target (the ⋮ button); stealing it would surprise the user.
@@ -631,14 +632,20 @@ export class ComfortBandProfilesTab extends LitElement {
                   <strong>${defaultProfile}</strong>.`
               : ''}
           </p>
-          ${this._error ? errorBox(this._error) : null}
-          <div class="confirm-actions">
-            <button class="button secondary" ?disabled=${this._busy} @click=${this._onDialogCancel}>
-              Cancel
-            </button>
-            <button class="button danger" ?disabled=${this._busy} @click=${this._onConfirmDelete}>
-              ${this._busy ? 'Deleting…' : 'Delete'}
-            </button>
+          <div class="end">
+            ${this._error ? errorBox(this._error) : null}
+            <div class="confirm-actions">
+              <button
+                class="button secondary"
+                ?disabled=${this._busy}
+                @click=${this._onDialogCancel}
+              >
+                Cancel
+              </button>
+              <button class="button danger" ?disabled=${this._busy} @click=${this._onConfirmDelete}>
+                ${this._busy ? 'Deleting…' : 'Delete'}
+              </button>
+            </div>
           </div>
         </div>
       `;

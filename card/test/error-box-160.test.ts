@@ -4,17 +4,32 @@ import '../src/tabs/schedule-tab.js';
 import '../src/tabs/settings-tab.js';
 import type { TransitionEditDialog } from '../src/transition-edit-dialog.js';
 import { cssRules } from './_css.js';
-import { mount, teardown } from './_fixture.js';
+import type { HomeAssistant } from '../src/types.js';
+import { mount, stubConnection, teardown } from './_fixture.js';
 
 // Errors were small words in the error colour, too faint to read. The
 // schedule form's wasn't told again when it came again, and could be out of
-// view with the buttons on a short screen (#160). jsdom has no colours or
-// layout, so this pins the rules and the calls; real browsers check the look.
+// view, or push the buttons out, on a short screen (#160). jsdom has no
+// colours or layout, so this pins the rules and the calls; real browsers
+// check the look.
 
 afterEach(() => {
   teardown();
   vi.restoreAllMocks();
 });
+
+/** What's scrolled into view from here on, and how, with the error in it. */
+function watchScrolling() {
+  const scrolled: Array<{ node: Element; how: unknown; error: string | undefined }> = [];
+  vi.spyOn(Element.prototype, 'scrollIntoView').mockImplementation(function (this: Element, how) {
+    scrolled.push({
+      node: this,
+      how,
+      error: this.querySelector('.error')?.textContent!.trim(),
+    });
+  });
+  return scrolled;
+}
 
 describe('#160 the error box', () => {
   // The words are in the text colour, never the error's: that's for the tint
@@ -59,6 +74,15 @@ describe('#160 the error box', () => {
     ]);
   });
 
+  it.each(['transition-edit-dialog', 'profile-edit-dialog', 'comfort-band-profiles-tab'])(
+    'leaves room below %s’s buttons for their focus ring',
+    (tag) => {
+      expect(cssRules(tag).filter((r) => r.selector.includes('.end'))).toEqual([
+        { at: '', selector: '.end', body: 'scroll-margin-bottom: var(--cb-gap-md);' },
+      ]);
+    },
+  );
+
   // The other places' are tested with what HA refuses (#146).
   it.each(['transition-edit-dialog', 'profile-edit-dialog'] as const)(
     'has its icon in %s, kept from screen readers',
@@ -91,12 +115,8 @@ describe('#160 the schedule form’s error', () => {
   };
   /** The form, with what it scrolls into view, and how. */
   async function form(transition = { at: '06:00', low: 22, high: 20 }) {
-    const scrolled: Array<{ node: Element; how: unknown; error: string | undefined }> = [];
     const el = await mount('transition-edit-dialog', { transition });
-    vi.spyOn(Element.prototype, 'scrollIntoView').mockImplementation(function (this: Element, how) {
-      scrolled.push({ node: this, how, error: words(el) });
-    });
-    return { el, scrolled };
+    return { el, scrolled: watchScrolling() };
   }
   const BELOW = 'Lowest must be below highest.';
 
@@ -160,12 +180,6 @@ describe('#160 the schedule form’s error', () => {
     }
   });
 
-  it('leaves room below the buttons for their focus ring', () => {
-    expect(cssRules('transition-edit-dialog').filter((r) => r.selector.includes('.end'))).toEqual([
-      { at: '', selector: '.end', body: 'scroll-margin-bottom: var(--cb-gap-md);' },
-    ]);
-  });
-
   it('goes, with nothing scrolled, as the form is saved', async () => {
     const { el, scrolled } = await form();
     await save(el);
@@ -195,5 +209,85 @@ describe('#160 the schedule form’s error', () => {
     await save(el);
     expect([...root(el).querySelectorAll('button')]).toEqual(buttons);
     expect(root(el).activeElement).toBe(buttons[2]);
+  });
+});
+
+// Taller than the words were, the box would show less of itself in these on a
+// short screen than they did.
+describe('#160 the profile errors with buttons below them', () => {
+  const SELECT = 'select.comfort_band_profiles_active_profile';
+  const hass = (callService: HomeAssistant['callService']): HomeAssistant => ({
+    states: {
+      [SELECT]: {
+        entity_id: SELECT,
+        state: 'home',
+        attributes: { options: ['home', 'away'], default_profile: 'home', descriptions: {} },
+        last_changed: '',
+        last_updated: '',
+      },
+    },
+    devices: {
+      pm: {
+        id: 'pm',
+        identifiers: [['comfort_band', 'profile_manager']],
+        name: 'Profiles',
+        name_by_user: null,
+        area_id: null,
+      },
+    },
+    entities: {
+      [SELECT]: {
+        entity_id: SELECT,
+        platform: 'comfort_band',
+        device_id: 'pm',
+        translation_key: 'active_profile',
+      },
+    } as unknown as HomeAssistant['entities'],
+    connection: stubConnection(),
+    callService,
+    callWS: vi.fn(),
+  });
+
+  it('are scrolled into view with them in the form, and not as the name is typed', async () => {
+    const el = await mount('profile-edit-dialog', { mode: 'create', existingNames: ['home'] });
+    const scrolled = watchScrolling();
+    const save = el.shadowRoot!.querySelector<HTMLButtonElement>('.button.primary')!;
+    save.click();
+    await el.updateComplete;
+    const name = el.shadowRoot!.querySelector('input')!;
+    name.value = 'home';
+    name.dispatchEvent(new Event('input'));
+    await el.updateComplete;
+    expect(scrolled).toEqual([
+      { node: expect.anything(), how: { block: 'nearest' }, error: 'Name cannot be empty.' },
+    ]);
+    expect(scrolled[0]!.node.contains(save)).toBe(true);
+    expect(scrolled[0]!.node.querySelector('input')).toBeNull();
+    save.click();
+    await el.updateComplete;
+    expect(scrolled.map((s) => s.error).slice(1)).toEqual(['Profile home already exists.']);
+  });
+
+  it('are scrolled into view with them in the delete question, each time HA refuses', async () => {
+    const el = await mount('comfort-band-profiles-tab', {
+      hass: hass(vi.fn().mockRejectedValue(new Error('it said no'))),
+    });
+    const press = async (selector: string) => {
+      el.shadowRoot!.querySelector<HTMLElement>(selector)!.click();
+      for (let i = 0; i < 3; i++) await new Promise((r) => setTimeout(r, 0));
+    };
+    await press('li[data-profile="away"] .overflow');
+    await press('.menu button.danger');
+    const scrolled = watchScrolling();
+    await press('.confirm-actions .danger');
+    await press('.confirm-actions .danger');
+    const once = {
+      node: expect.anything(),
+      how: { block: 'nearest' },
+      error: 'Failed to delete profile: it said no',
+    };
+    expect(scrolled).toEqual([once, once]);
+    expect(scrolled[0]!.node.querySelectorAll('button')).toHaveLength(2);
+    expect(scrolled[0]!.node.querySelector('h3, p')).toBeNull();
   });
 });
