@@ -24,6 +24,7 @@ import { readHumiditySensor, type ZoneEntities } from '../helpers.js';
 import { refusalWords } from '../services.js';
 import type { HassEntity, HomeAssistant } from '../types.js';
 import { tokens } from '../styles.js';
+import { errorBox, errorBoxStyles } from '../error-box.js';
 import { readPeak, readReadiness, readRoomSource, type StatusRow } from '../diagnostics.js';
 
 export type SettingsSection = 'comfort' | 'automation' | 'fan' | 'peak' | 'schedules';
@@ -267,6 +268,7 @@ export class ComfortBandSettingsTab extends LitElement {
 
   public static override styles = [
     tokens,
+    errorBoxStyles,
     css`
       :host {
         display: block;
@@ -398,13 +400,6 @@ export class ComfortBandSettingsTab extends LitElement {
       }
       .error {
         margin-bottom: var(--cb-gap-sm);
-        padding: 8px 12px;
-        border-radius: 6px;
-        background: rgba(183, 28, 28, 0.1);
-        color: var(--error-color, #b71c1c);
-        font-size: 12px;
-        /* HA's reason can hold a long name (#146). */
-        overflow-wrap: anywhere;
       }
       .upgrade-hint {
         margin-top: var(--cb-gap-md);
@@ -727,7 +722,7 @@ export class ComfortBandSettingsTab extends LitElement {
     const none = shownMain.length + shownFine.length === 0;
     const needs = SECTION_NEEDS[this.section];
     return html`
-      ${this._error ? html`<div class="error" role="alert">${this._error.message}</div>` : nothing}
+      ${this._error ? errorBox(this._error.message) : nothing}
       ${this.section === 'peak'
         ? this._renderStatus(readPeak(this.hass, this.entities, Date.now()), 'peak')
         : nothing}

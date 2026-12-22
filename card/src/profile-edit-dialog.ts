@@ -16,6 +16,7 @@
 
 import { LitElement, html, css } from 'lit';
 import { customElement, property, query, state } from 'lit/decorators.js';
+import { errorBox, errorBoxStyles, showWithButtons } from './error-box.js';
 import { tokens } from './styles.js';
 
 export type ProfileDialogMode = 'create' | 'clone' | 'rename';
@@ -39,6 +40,7 @@ export class ProfileEditDialog extends LitElement {
 
   public static override styles = [
     tokens,
+    errorBoxStyles,
     css`
       :host {
         display: block;
@@ -97,10 +99,7 @@ export class ProfileEditDialog extends LitElement {
         outline-offset: 1px;
       }
       .error {
-        color: var(--error-color, #b71c1c);
-        font-size: 12px;
-        overflow-wrap: anywhere;
-        margin-bottom: var(--cb-gap-sm);
+        margin-bottom: var(--cb-gap-md);
       }
       .actions {
         display: flex;
@@ -149,6 +148,7 @@ export class ProfileEditDialog extends LitElement {
         this._nameInput?.select();
       });
     }
+    if (changed.has('_error') && this._error) showWithButtons(this.renderRoot);
   }
 
   private _onSave = (): void => {
@@ -237,14 +237,16 @@ export class ProfileEditDialog extends LitElement {
             />
           </label>`
         : null}
-      ${this._error ? html`<div class="error" role="alert">${this._error}</div>` : null}
-      <div class="actions">
-        <button class="button secondary" ?disabled=${this.busy} @click=${this._onCancel}>
-          Cancel
-        </button>
-        <button class="button primary" ?disabled=${this.busy} @click=${this._onSave}>
-          ${this.busy ? 'Saving…' : 'Save'}
-        </button>
+      <div class="end">
+        ${this._error ? errorBox(this._error) : null}
+        <div class="actions">
+          <button class="button secondary" ?disabled=${this.busy} @click=${this._onCancel}>
+            Cancel
+          </button>
+          <button class="button primary" ?disabled=${this.busy} @click=${this._onSave}>
+            ${this.busy ? 'Saving…' : 'Save'}
+          </button>
+        </div>
       </div>
     `;
   }

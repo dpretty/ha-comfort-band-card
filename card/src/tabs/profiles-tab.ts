@@ -49,6 +49,7 @@ import {
 } from '../services.js';
 import type { HomeAssistant } from '../types.js';
 import { tokens } from '../styles.js';
+import { errorBox, errorBoxStyles, showWithButtons } from '../error-box.js';
 
 type DialogMode = 'create' | 'clone' | 'rename';
 type Mode = 'list' | DialogMode | 'confirm-delete';
@@ -133,6 +134,7 @@ export class ComfortBandProfilesTab extends LitElement {
 
   public static override styles = [
     tokens,
+    errorBoxStyles,
     css`
       /* Inside the Advanced tab's section, which does the padding. */
       :host {
@@ -154,11 +156,7 @@ export class ComfortBandProfilesTab extends LitElement {
         font-size: 11px;
       }
       .error {
-        color: var(--error-color, #b71c1c);
-        font-size: 12px;
-        /* HA's reason can hold a long name (#146). */
-        overflow-wrap: anywhere;
-        margin: 0 0 var(--cb-gap-sm);
+        margin: var(--cb-gap-sm) 0 var(--cb-gap-md);
       }
       /* WCAG 2.5.5: 44px tall (#3), as the menu's items are. */
       .new-profile {
@@ -329,6 +327,13 @@ export class ComfortBandProfilesTab extends LitElement {
         display: flex;
         justify-content: flex-end;
         gap: var(--cb-gap-sm);
+      }
+      /* An error shows here later, and nothing scrolls then (#160). Below:
+         with the buttons' own height, room for about four lines of one. Above:
+         the top of this is in view, so a browser that keeps what's in view
+         still, as something's added, doesn't put the error above the edge. */
+      .end {
+        scroll-margin-block: var(--cb-gap-md) calc(3 * var(--cb-gap-md));
       }
       .button {
         font: inherit;
@@ -560,6 +565,9 @@ export class ComfortBandProfilesTab extends LitElement {
     this._busy = true;
     // Same retry-stale-error rationale as `_onDialogSave`.
     this._error = null;
+    // Now, not as HA refuses: that can be much later, with the user busy
+    // elsewhere in the panel (#160).
+    showWithButtons(this.renderRoot);
     try {
       await deleteProfile(this.hass, { name: target });
       this._mode = 'list';
@@ -597,7 +605,7 @@ export class ComfortBandProfilesTab extends LitElement {
 
     if (this._mode === 'create' || this._mode === 'clone' || this._mode === 'rename') {
       return html`
-        ${this._error ? html`<div class="error" role="alert">${this._error}</div>` : null}
+        ${this._error ? errorBox(this._error) : null}
         <profile-edit-dialog
           .mode=${this._mode}
           .existingName=${this._target ?? ''}
@@ -633,14 +641,20 @@ export class ComfortBandProfilesTab extends LitElement {
                   <strong>${defaultProfile}</strong>.`
               : ''}
           </p>
-          ${this._error ? html`<div class="error" role="alert">${this._error}</div>` : null}
-          <div class="confirm-actions">
-            <button class="button secondary" ?disabled=${this._busy} @click=${this._onDialogCancel}>
-              Cancel
-            </button>
-            <button class="button danger" ?disabled=${this._busy} @click=${this._onConfirmDelete}>
-              ${this._busy ? 'Deleting…' : 'Delete'}
-            </button>
+          <div class="end">
+            ${this._error ? errorBox(this._error) : null}
+            <div class="confirm-actions">
+              <button
+                class="button secondary"
+                ?disabled=${this._busy}
+                @click=${this._onDialogCancel}
+              >
+                Cancel
+              </button>
+              <button class="button danger" ?disabled=${this._busy} @click=${this._onConfirmDelete}>
+                ${this._busy ? 'Deleting…' : 'Delete'}
+              </button>
+            </div>
           </div>
         </div>
       `;
@@ -651,7 +665,7 @@ export class ComfortBandProfilesTab extends LitElement {
     }
 
     return html`
-      ${this._error ? html`<div class="error" role="alert">${this._error}</div>` : null}
+      ${this._error ? errorBox(this._error) : null}
       ${crudAvailable
         ? html`<button class="new-profile" type="button" @click=${this._onNew}>
             + New profile

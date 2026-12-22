@@ -106,11 +106,13 @@ describe('#88 the Settings switches in forced colours', () => {
 
   // So no other forced-colours rule, under any selector, undoes them there
   // (#112's, for the choices, sets only their look, which a switch doesn't
-  // take), and no other rule opts in or out of forced colours. (A rule outside
-  // forced colours can still reach the opted-out switch: see above.)
-  it("with #112's choices, are the tab's only forced-colours rules and only forced-color-adjust", () => {
+  // take; #160's is for an error's icon), and no other rule opts in or out of
+  // forced colours. (A rule outside forced colours can still reach the
+  // opted-out switch: see above.)
+  it("with #112's choices and #160's icon, are the tab's only forced-colours rules and only forced-color-adjust", () => {
     const rules = settings();
     expect(rules.filter((r) => r.at.includes('forced-colors')).map((r) => r.selector)).toEqual([
+      '.error svg',
       '.toggle',
       '.toggle:focus-visible',
       ".toggle[aria-checked='true']",

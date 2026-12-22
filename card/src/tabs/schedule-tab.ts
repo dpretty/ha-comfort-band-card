@@ -65,6 +65,7 @@ import { refusalWords, setSchedule, subscribeSchedule } from '../services.js';
 import { bandText, degrees, formatClock } from '../now-status.js';
 import type { HomeAssistant, ProfileSchedule, Transition, UnsubscribeFunc } from '../types.js';
 import { tokens } from '../styles.js';
+import { errorBox, errorBoxStyles } from '../error-box.js';
 import { readRoom } from '../room-status.js';
 
 /** Compare transitions by `at` numerically (minutes-since-midnight) so a
@@ -188,6 +189,7 @@ export class ComfortBandScheduleTab extends LitElement {
 
   public static override styles = [
     tokens,
+    errorBoxStyles,
     css`
       :host {
         display: block;
@@ -204,17 +206,14 @@ export class ComfortBandScheduleTab extends LitElement {
         color: var(--cb-text-secondary);
         overflow-wrap: anywhere;
       }
-      .loading,
-      .error {
+      .loading {
         text-align: center;
         padding: var(--cb-gap-lg);
         color: var(--cb-text-secondary);
         font-size: 13px;
       }
       .error {
-        color: var(--error-color, #b71c1c);
-        /* HA's reason can hold a long name (#146). */
-        overflow-wrap: anywhere;
+        margin-top: var(--cb-gap-sm);
       }
       .list-toolbar {
         display: flex;
@@ -894,7 +893,7 @@ export class ComfortBandScheduleTab extends LitElement {
       ${this._loading
         ? html`<div class="loading">Loading schedule…</div>`
         : this._error
-          ? html`<div class="error" role="alert">${this._error}</div>`
+          ? errorBox(this._error)
           : html`
               <comfort-band-schedule-chart
                 .transitions=${this._transitions}

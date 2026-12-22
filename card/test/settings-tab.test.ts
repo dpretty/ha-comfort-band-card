@@ -1958,7 +1958,7 @@ describe('comfort-band-settings-tab errors', () => {
     const el = await settingsTab(hass, 'fan');
     toggle(el, 'fanControlEnabled').click();
     await flush(el);
-    expect(alert(el)!.textContent).toBe('That setting couldn’t be changed: Too high');
+    expect(alert(el)!.textContent!.trim()).toBe('That setting couldn’t be changed: Too high');
   });
 
   it('says something even with no message', async () => {
@@ -1969,7 +1969,7 @@ describe('comfort-band-settings-tab errors', () => {
       );
       toggle(el, 'fanControlEnabled').click();
       await flush(el);
-      expect(alert(el)!.textContent).toBe('That setting couldn’t be changed.');
+      expect(alert(el)!.textContent!.trim()).toBe('That setting couldn’t be changed.');
       el.remove();
     }
   });

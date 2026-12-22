@@ -56,7 +56,7 @@ describe('transition-edit-dialog', () => {
     low.dispatchEvent(new Event('input'));
     (el.shadowRoot!.querySelector('.button.primary') as HTMLButtonElement).click();
     await el.updateComplete;
-    expect(el.shadowRoot!.querySelector('.error')!.textContent).toBe(
+    expect(el.shadowRoot!.querySelector('.error')!.textContent!.trim()).toBe(
       'Lowest and highest must be numbers.',
     );
   });
@@ -71,7 +71,7 @@ describe('transition-edit-dialog', () => {
     (el.shadowRoot!.querySelector('.button.primary') as HTMLButtonElement).click();
     await el.updateComplete;
     expect(fire).not.toHaveBeenCalled();
-    expect(el.shadowRoot!.querySelector('.error')!.textContent).toBe(
+    expect(el.shadowRoot!.querySelector('.error')!.textContent!.trim()).toBe(
       'Lowest must be below highest.',
     );
   });

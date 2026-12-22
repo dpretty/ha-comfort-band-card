@@ -13,6 +13,8 @@
 
 import { LitElement, html, css } from 'lit';
 import { customElement, property, query, state } from 'lit/decorators.js';
+import { keyed } from 'lit/directives/keyed.js';
+import { errorBox, errorBoxStyles, showWithButtons } from './error-box.js';
 import type { Transition } from './types.js';
 import { tokens } from './styles.js';
 
@@ -25,12 +27,17 @@ export class TransitionEditDialog extends LitElement {
   @state() private _at = '06:00';
   @state() private _low = 19;
   @state() private _high = 22;
-  @state() private _error: string | null = null;
+  /** Why the form can't be saved or deleted from, numbered so that the same
+   *  words again are a new node, and so said again to screen readers (as the
+   *  dialog's refusals, #53). */
+  @state() private _error: { words: string; n: number } | null = null;
+  private _errors = 0;
 
   @query('input[name="at"]') private _atInput?: HTMLInputElement;
 
   public static override styles = [
     tokens,
+    errorBoxStyles,
     css`
       :host {
         display: block;
@@ -88,9 +95,7 @@ export class TransitionEditDialog extends LitElement {
         outline-offset: 1px;
       }
       .error {
-        color: var(--error-color, #b71c1c);
-        font-size: 12px;
-        margin-bottom: var(--cb-gap-sm);
+        margin-bottom: var(--cb-gap-md);
       }
       .actions {
         display: flex;
@@ -140,9 +145,13 @@ export class TransitionEditDialog extends LitElement {
     queueMicrotask(() => this._atInput?.focus());
   }
 
+  protected override updated(changed: Map<string | number | symbol, unknown>): void {
+    if (changed.has('_error') && this._error) showWithButtons(this.renderRoot);
+  }
+
   /** Says `why` the form can't be saved or deleted from. */
   public refuse(why: string): void {
-    this._error = why;
+    this._error = { words: why, n: ++this._errors };
   }
 
   private _onSave = () => {
@@ -173,19 +182,19 @@ export class TransitionEditDialog extends LitElement {
 
   private _validate(): boolean {
     if (!/^([01]\d|2[0-3]):[0-5]\d$/.test(this._at)) {
-      this._error = 'Time must be HH:MM (24h, e.g. 06:00).';
+      this.refuse('Time must be HH:MM (24h, e.g. 06:00).');
       return false;
     }
     if (Number.isNaN(this._low) || Number.isNaN(this._high)) {
-      this._error = 'Lowest and highest must be numbers.';
+      this.refuse('Lowest and highest must be numbers.');
       return false;
     }
     if (this._low >= this._high) {
-      this._error = 'Lowest must be below highest.';
+      this.refuse('Lowest must be below highest.');
       return false;
     }
     if (this._low < 10 || this._high > 35) {
-      this._error = 'Temperatures must be between 10 °C and 35 °C.';
+      this.refuse('Temperatures must be between 10 °C and 35 °C.');
       return false;
     }
     this._error = null;
@@ -229,14 +238,16 @@ export class TransitionEditDialog extends LitElement {
           @input=${(e: Event) => (this._high = parseFloat((e.target as HTMLInputElement).value))}
         />
       </label>
-      ${this._error ? html`<div class="error" role="alert">${this._error}</div>` : null}
-      <div class="actions">
-        ${this.isNew
-          ? null
-          : html`<button class="button danger" @click=${this._onDelete}>Delete</button>`}
-        <div class="spacer"></div>
-        <button class="button secondary" @click=${this._onCancel}>Cancel</button>
-        <button class="button primary" @click=${this._onSave}>Save</button>
+      <div class="end">
+        ${this._error ? keyed(this._error.n, errorBox(this._error.words)) : null}
+        <div class="actions">
+          ${this.isNew
+            ? null
+            : html`<button class="button danger" @click=${this._onDelete}>Delete</button>`}
+          <div class="spacer"></div>
+          <button class="button secondary" @click=${this._onCancel}>Cancel</button>
+          <button class="button primary" @click=${this._onSave}>Save</button>
+        </div>
       </div>
     `;
   }

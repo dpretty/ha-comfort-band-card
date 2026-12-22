@@ -284,6 +284,15 @@ describe.each(PLACES)('%s, refused', (_place, refuse, failed) => {
     expect(await shown(refused(''))).toBe(`${failed}.`);
   });
 
+  // An alert is the card's error box, with its icon (#160). The History
+  // chart's words and the Schedule tab's notice are neither.
+  it('is in the error box where it’s an alert', async () => {
+    const node = await refuse(refused('it said no'));
+    const alert = node.getAttribute('role') === 'alert';
+    expect(node.matches('.error')).toBe(alert);
+    expect(node.querySelectorAll('svg > circle, svg > path')).toHaveLength(alert ? 2 : 0);
+  });
+
   // A reason can name a profile: up to 64 characters, with no space to wrap at.
   it('breaks a long name, at any width', async () => {
     const reason = `Validation error: Profile '${'W'.repeat(64)}' already exists`;
