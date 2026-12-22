@@ -266,6 +266,12 @@ describe('#160 the profile errors with buttons below them', () => {
     save.click();
     await el.updateComplete;
     expect(scrolled.map((s) => s.error).slice(1)).toEqual(['Profile home already exists.']);
+    name.value = 'weekend';
+    name.dispatchEvent(new Event('input'));
+    save.click();
+    await el.updateComplete;
+    expect(el.shadowRoot!.querySelector('.error')).toBeNull();
+    expect(scrolled).toHaveLength(2);
   });
 
   it('are scrolled into view with them in the delete question, each time HA refuses', async () => {
@@ -287,6 +293,11 @@ describe('#160 the profile errors with buttons below them', () => {
       error: 'Failed to delete profile: it said no',
     };
     expect(scrolled).toEqual([once, once]);
+    // HA hands the tab a new `hass` as anything in the house changes.
+    el.hass = { ...el.hass! };
+    await el.updateComplete;
+    expect(el.shadowRoot!.querySelector('.error')).not.toBeNull();
+    expect(scrolled).toHaveLength(2);
     expect(scrolled[0]!.node.querySelectorAll('button')).toHaveLength(2);
     expect(scrolled[0]!.node.querySelector('h3, p')).toBeNull();
   });
